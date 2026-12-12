@@ -336,7 +336,12 @@ jobs:
           AWG_SHA=$(git -C "${{ github.workspace }}/amneziawg" rev-parse --short HEAD 2>/dev/null || echo "")
 
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
-          rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
+          git clone --depth 1 -b arm64-tools https://github.com/osm0sis/AnyKernel3.git AnyKernel3-arm64-tools
+          rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3-arm64-tools/.git
+          cp -f AnyKernel3-arm64-tools/* AnyKernel3/tools/
+          file AnyKernel3/tools/busybox AnyKernel3/tools/magiskboot
+          file AnyKernel3/tools/busybox | grep -q "ARM aarch64"
+          file AnyKernel3/tools/magiskboot | grep -q "ARM aarch64"
           cp "${{ github.workspace }}/anykernel/anykernel.sh" AnyKernel3/anykernel.sh
           sed -i "s/^kernel.string=.*/kernel.string=OnePlus Ace 6 (ktm) ${KERNEL_VER}-4k ${VARIANT} (BakaSU + SuSFS)/" AnyKernel3/anykernel.sh
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" AnyKernel3/Image

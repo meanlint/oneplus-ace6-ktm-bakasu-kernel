@@ -109,6 +109,11 @@
 * 本机 `CONFIG_ZRAM=m`、`CONFIG_ZSMALLOC=m`，实际模块位于 `/system_dlkm/lib/modules/zram.ko`（已支持 `lzo / lzo-rle / lz4 / zstd` 且开启 `ZRAM_MULTI_COMP=y`、`ZRAM_WRITEBACK=y`）。
 * 因为 `zram` 是 `.ko` 模块而非内置在 `Image`，若未来要加 `lz4k` / `lz4kd`，需要改为 `CONFIG_ZRAM=y`（并妥善处理开机加载旧 `zram.ko`）或同时构建并替换 `/system_dlkm/lib/modules/zram.ko`。
 
+### 4.7 为什么 AnyKernel3 必须替换 `arm64-tools`？
+* 骁龙 8 Elite（`SM8750` / Oryon）是**纯 64 位架构**，不支持运行 32 位 ARMv7 二进制；
+* `osm0sis/AnyKernel3` 的默认 `master` 分支自带的 `tools/busybox` 与 `tools/magiskboot` 是 32 位 ARM，在 ReKernelFlasher 等机内刷核工具中会直接报缺少 64 位工具无法刷入；
+* 因此 `build.yml` 打包时必须额外拉取 `osm0sis/AnyKernel3` 的 `arm64-tools` 分支覆盖 `AnyKernel3/tools/`，并用 `file` 强制校验 `busybox` 与 `magiskboot` 为 `ARM aarch64`。
+
 ---
 
 ## 5. 在另一台设备上继续开发的快速上手指南
