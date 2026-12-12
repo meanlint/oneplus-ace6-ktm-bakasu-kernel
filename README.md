@@ -1,38 +1,46 @@
-# OnePlus Ace 6 (`PLQ110` / `ktm`) — Custom Kernel Builder (BakaSU + SuSFS + NoMount + BBG + NTSync + Droidspaces)
+# OnePlus Ace 6 (`PLQ110` / `ktm`) — Custom Kernel Builder
 
-基于 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`，精确锁定 commit `01ee97578159`）自动编译适配 **OnePlus Ace 6（`PLQ110` / `OP6113L1` / `ktm`，骁龙 8 Elite `SM8750`）** 的 `6.6.144-4k` 定制内核，适用于运行 Project Infinity X / LineageOS 24.0（Android 17）的设备。
+English | [简体中文](./README_ZH.md)
 
-> 完整的架构说明、踩坑记录、KABI 注意事项、追平 ROM 更新与跨机型移植手册请见 **[KERNEL_GUIDE.md](./KERNEL_GUIDE.md)**。
+Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L1` / `ktm`, Snapdragon 8 Elite `SM8750`)**, based on `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0`, pinned to commit `01ee97578159`, `6.6.144-4k`). Built for devices running **Project Infinity X** / **LineageOS 24.0** (Android 17).
 
-## 内置特性一览
+> For full engineering architecture, KABI guardrails, troubleshooting notes, ROM-sync procedures, and cross-device porting instructions, see **[KERNEL_GUIDE.md](./KERNEL_GUIDE.md)** (Chinese).
 
-| 类别 | 特性 | 说明 |
+## Feature Highlights
+
+| Category | Feature | Details |
 | :--- | :--- | :--- |
-| **Root 与隐蔽** | **BakaSU (`main`)** | 内核内置（Built-in），SUSFS Inline Hook，自带图形化 SuSFS 管理界面，默认关闭 `KSU_DEBUG` / `KPM` 以最小化暴露面 |
-| **Root 与隐蔽** | **SuSFS (`gki-android15-6.6`) + 隐蔽加固** | 完整启用 `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`，叠加 **Unicode 绕过修复**、**隐藏 ADB/JDWP 调试套接字**与 **`/proc/config.gz` 敏感项擦除** |
-| **无挂载重定向** | **NoMount (`dev`)** | 内核 VFS 层路径重定向，减少或消除传统 OverlayFS / Magic Mount 产生的 `Mount Gap` |
-| **分区防砖保护** | **Baseband Guard (BBG)** | 基于 Linux Security Module (LSM)，拦截对 `modem` / `baseband` / `persist` / `efs` 等关键分区的未授权写入 |
-| **PC 游戏模拟** | **NTSync** | Linux 6.14 `/dev/ntsync` 反向移植，给 Winlator / Wine / Box64 提供内核级同步加速 |
-| **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，打入 **`SYSVIPC` KABI 保护补丁**与 **非 Root `USER_NS` 权限隔离补丁** |
-| **抗 DPI 隧道** | **AmneziaWG（内置共存）** | 原生内核态 AmneziaWG（自动隔离符号与 slab/workqueue 名称），与系统自带 WireGuard 共存 |
-| **压缩与底层优化** | **`lib/zstd` 1.5.7 + 休眠/存储微调** | 内核 `lib/zstd` 升级至 `v1.5.7`，叠加 `s2idle` 唤醒优化、16B `clear_page` 对齐与 F2FS 6ms 解拥塞超时 |
-| **文件系统与网络** | **NTFS3 / SquashFS / CAKE** | 原生 OTG 读写 Windows NTFS 硬盘、支持 SquashFS（XZ/ZSTD）与 CAKE 队列算法（同时保留原内核自带的 BBR / WireGuard / eBPF / TPROXY / USB HID） |
-| **驱动与 KABI 门禁** | **锁定 `vermagic` + KABI CRC 校验** | 直接基于实机 `/proc/config.gz`（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），锁定 `6.6.144-4k-g01ee97578159` 并去除 `+`/`-dirty` 后缀，CI 自动比对 `vmlinux` 全量导出符号 CRC，确保 `/vendor_dlkm/*.ko` 兼容 |
+| **Root & Stealth** | **BakaSU (`main`)** | Built-in (`CONFIG_KSU=y`) with SUSFS Inline Hook and built-in SuSFS GUI in BakaSU Manager; `KSU_DEBUG` and `KPM` disabled by default for minimal attack surface |
+| **Root & Stealth** | **SuSFS (`gki-android15-6.6`) + Stealth Hardening** | Full SuSFS suite (`sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`) plus **Unicode bypass fix**, **hidden ADB/JDWP sockets** for app UIDs, and **scrubbed `/proc/config.gz`** |
+| **Mountless VFS** | **NoMount (`dev`)** | Kernel VFS path redirection to minimize or eliminate `Mount Gap` artifacts from OverlayFS / Magic Mount |
+| **Partition Guard** | **Baseband Guard (BBG)** | LSM-based protection blocking unauthorized writes to critical partitions (`modem` / `baseband` / `persist` / `efs`) |
+| **PC Emulation** | **NTSync** | Backported Linux 6.14 `/dev/ntsync` primitive for Winlator / Wine / Box64 synchronization acceleration |
+| **Linux Containers** | **Droidspaces Support** | Enables `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET`, paired with the **`SYSVIPC` KABI padding patch** and **non-root `USER_NS` guard** |
+| **Obfuscated VPN** | **AmneziaWG (Built-in)** | Native in-tree AmneziaWG (`amneziawg` interface) with isolated symbols, slab caches, and workqueues so it coexists cleanly with stock built-in WireGuard (`wireguard`) |
+| **Compression & Tuning** | **`lib/zstd` v1.5.7 + Power / FS Micro-Tweaks** | Upgrades in-tree `lib/zstd` from `1.5.2` to `1.5.7`, plus audited `s2idle` wakeup optimization, 16-byte `clear_page` alignment, and F2FS 6 ms uncongestion timeout |
+| **FS & Networking** | **NTFS3 / SquashFS / CAKE** | Native OTG NTFS read/write, SquashFS (XZ/ZSTD), and CAKE qdisc (while retaining stock BBR, WireGuard, eBPF, TPROXY, and USB HID) |
+| **KABI & CI Safety** | **Locked `vermagic` + KABI CRC Gate** | Built from on-device `/proc/config.gz` (4K pages, `LTO_NONE`, `CFI_CLANG`, BTF, `MODVERSIONS`), locked to `6.6.144-4k-g01ee97578159` with no `+`/`-dirty` suffix; CI automatically diffs all exported `vmlinux` symbol CRCs against baseline to preserve `/vendor_dlkm/*.ko` compatibility |
 
-## Release 版本说明
-* **Full 满血版**（`v6.6.144-full-*`）：包含上述全部特性（BakaSU + SuSFS + 隐蔽加固 + NoMount + BBG + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7 + 休眠/F2FS 微调 + NTFS3/SquashFS/CAKE）。
-* **Pure 纯净版**（`v6.6.144-20261212-0308`）：仅包含 BakaSU + SuSFS，适合作为最简基线或对照兜底。
-* 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性重新编译；工作流同时每周定时巡检各上游组件（仅检测内核相关路径变更），有实质更新时才自动编译并发布新版 `Full` Release。
+## Releases & Automated Builds
 
-## 刷入前必读（安全流程）
-1. **先备份**：刷入前务必备份当前槽位的 `boot_a/b` 和 `init_boot_a/b`。
-2. **还原 `init_boot`**：如果当前是通过修补 `init_boot` 挂载原版 KernelSU LKM，刷入内置 BakaSU 内核后请把 `init_boot` 恢复为原版未修补镜像，并安装 **BakaSU 管理器**（管理器已内置 SuSFS 图形配置界面，无需再装第三方 `susfs4ksu` 用户态模块）。
-3. **刷入方式**：
-   * 推荐在系统内使用 **Kernel Flasher** / **HorizonKernelFlasher** 先备份原 `boot`，再直接刷入 `AnyKernel3-*.zip`（脚本仅替换 `boot` 中的 `Image`，自动保留原 `dtb` 与 boot header v4）；
-   * 或将原 `boot.img` 解包替换 `Image` 重打包后，在电脑上先用 `fastboot boot new_boot.img` 临时启动测试 Wi-Fi、信号、指纹、触控正常再正式刷入。
+* **Full (`v6.6.144-full-*`)**: Includes the complete feature set above (BakaSU + SuSFS + Stealth Hardening + NoMount + BBG + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7 + Power/FS tweaks + NTFS3/SquashFS/CAKE).
+* **Pure (`v6.6.144-20261212-0308`)**: Minimal baseline containing only BakaSU + SuSFS.
+* **Custom & Weekly Auto-Sync**:
+  * Trigger **Run workflow** in GitHub Actions anytime to toggle individual features freely (accelerated by `ccache`).
+  * A weekly scheduled check monitors kernel-relevant upstream paths (`BakaSU/kernel`, `SuSFS`, `NoMount/kernel`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`) and automatically builds and publishes a new `Full` Release **only when actual changes land**—never auto-bumping the pinned LineageOS base commit (which instead opens/updates a tracking Issue so `/vendor_dlkm` compatibility is never broken).
 
-## LineageOS / Project Infinity X 推荐 SuSFS 隐藏路径
-进入 BakaSU 管理器内置的 **SuSFS** 页面，可在 **Path (`sus_path`)** / **Map (`sus_map`)** 中按需添加：
+## Flashing Guide (Read Before Flashing)
+
+1. **Back up first**: Always back up your active slot's `boot_a/b` and `init_boot_a/b` before flashing.
+2. **Restore stock `init_boot`**: If you previously used a patched `init_boot` for KernelSU LKM, restore stock unpatched `init_boot` after flashing this built-in BakaSU kernel, and install **BakaSU Manager** (SuSFS GUI is built into the manager—no third-party `susfs4ksu` userspace module required).
+3. **How to flash**:
+   * **On-device (recommended)**: Use **ReKernelFlasher** (or HorizonKernelFlasher) to back up `boot` and flash `AnyKernel3-*.zip` directly. The AnyKernel3 package bundles **64-bit `arm64-tools`** (required for 64-bit-only Snapdragon 8 Elite `SM8750`) and explicitly targets `BLOCK=boot;` (avoiding the 8 MB GKI 2.0 `init_boot` partition), replacing only `Image` while preserving your original DTB and boot header v4.
+   * **Via PC (`fastboot boot` dry-run)**: Alternatively, unpack your stock `boot.img`, replace `Image`, repack, and test with `fastboot boot new_boot.img` to verify Wi-Fi, cellular, fingerprint, and touch before flashing permanently.
+
+## Recommended SuSFS Hide Paths (LineageOS / Project Infinity X)
+
+Inside BakaSU Manager's built-in **SuSFS** tab, add the following paths under **Path (`sus_path` / `--loop`)** and **Map (`sus_map`)** as needed:
+
 * `/system/addon.d`
 * `/system/framework/org.lineageos.platform-res.apk`
 * `/system/framework/org.lineageos.platform.jar`

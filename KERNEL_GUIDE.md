@@ -31,7 +31,8 @@
 ├── scripts/integrate_amneziawg.sh     # 将 AmneziaWG 符号/slab 隔离后内置集成（与 WireGuard 共存）
 ├── scripts/check_kabi.sh              # 提取 vmlinux 导出符号 CRC 并与上次 Release 基线自动比对门禁
 ├── scripts/check_upstream.sh          # 巡检各上游组件最新 commit、比对上次 Release 状态与监测 LineageOS 更新
-├── README.md                          # 面向用户的简要说明与刷机指南
+├── README.md                          # 面向用户的英文默认说明与刷机指南
+├── README_ZH.md                       # 面向用户的中文说明与刷机指南
 └── KERNEL_GUIDE.md                    # 本工程交接文档
 ```
 
