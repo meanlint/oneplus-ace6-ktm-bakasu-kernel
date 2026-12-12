@@ -90,6 +90,9 @@ assert_sha "NTSync (WildKernels/kernel_patches)" "$NTSYNC_SHA"
 DROIDSPACES_KABI_SHA=$(github_path_sha "ravindu644/Droidspaces-OSS" "Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch")
 assert_sha "Droidspaces SYSVIPC KABI patch" "$DROIDSPACES_KABI_SHA"
 
+AMNEZIAWG_SHA=$(github_path_sha "amnezia-vpn/amneziawg-linux-kernel-module" "src")
+assert_sha "AmneziaWG (src/)" "$AMNEZIAWG_SHA"
+
 cat > "$OUT_STATE_FILE" <<EOF
 KERNEL_COMMIT=${KERNEL_COMMIT}
 BAKASU_KERNEL_SHA=${BAKASU_KERNEL_SHA}
@@ -98,6 +101,7 @@ NOMOUNT_KERNEL_SHA=${NOMOUNT_KERNEL_SHA}
 BBG_SHA=${BBG_SHA}
 NTSYNC_SHA=${NTSYNC_SHA}
 DROIDSPACES_KABI_SHA=${DROIDSPACES_KABI_SHA}
+AMNEZIAWG_SHA=${AMNEZIAWG_SHA}
 EOF
 
 echo "--- Current upstream state ---"
@@ -154,6 +158,7 @@ else
   compare_component "BBG_SHA" "Baseband Guard" "$BBG_SHA" "https://github.com/vc-teahouse/Baseband-guard/compare"
   compare_component "NTSYNC_SHA" "NTSync (\`common/ntsync\`)" "$NTSYNC_SHA" "https://github.com/WildKernels/kernel_patches/compare"
   compare_component "DROIDSPACES_KABI_SHA" "Droidspaces SYSVIPC KABI" "$DROIDSPACES_KABI_SHA" "https://github.com/ravindu644/Droidspaces-OSS/compare"
+  compare_component "AMNEZIAWG_SHA" "AmneziaWG (\`src/\`)" "$AMNEZIAWG_SHA" "https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/compare"
 fi
 
 if [ "$EVENT_NAME" = "schedule" ]; then

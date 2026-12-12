@@ -28,6 +28,8 @@
 ├── anykernel/anykernel.sh             # AnyKernel3 刷机脚本（仅替换 boot 内 Image，保留原 dtb 与 header v4）
 ├── configs/ktm_6.6.144_base_defconfig # 从实机 /proc/config.gz 导出的完整基线配置（8770 行）
 ├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、应用 Kconfig 的核心脚本
+├── scripts/integrate_amneziawg.sh     # 将 AmneziaWG 符号/slab 隔离后内置集成（与 WireGuard 共存）
+├── scripts/check_kabi.sh              # 提取 vmlinux 导出符号 CRC 并与上次 Release 基线自动比对门禁
 ├── scripts/check_upstream.sh          # 巡检各上游组件最新 commit、比对上次 Release 状态与监测 LineageOS 更新
 ├── README.md                          # 面向用户的简要说明与刷机指南
 └── KERNEL_GUIDE.md                    # 本工程交接文档
@@ -46,18 +48,29 @@
    * 拷贝 `kernel_patches/fs/*` 和 `kernel_patches/include/linux/*`；
    * 打 `kernel_patches/50_add_susfs_in_gki-android15-6.6.patch`；
    * 开启全部隐藏项：`SUS_PATH`、`SUS_MOUNT`、`SUS_KSTAT`、`SPOOF_UNAME`、`ENABLE_LOG`、`HIDE_KSU_SUSFS_SYMBOLS`、`SPOOF_CMDLINE_OR_BOOTCONFIG`、`OPEN_REDIRECT`、`SUS_MAP`、`PRIORITY_UID_FILTER`。
-3. **Baseband Guard (BBG)**（`https://github.com/vc-teahouse/Baseband-guard`）
+3. **隐蔽与安全加固**（`WildKernels/kernel_patches`）：
+   * `common/unicode_bypass_fix_6.1+.patch`（修复零宽 Unicode 路径归一化绕过）；
+   * `common/hide_adb_jdwp_sockets.patch`（对 App UID 隐藏 `/dev/socket/adbd` 与 `@jdwp-control`，不影响无线/USB 调试）；
+   * `common/fake_config.patch`（构建期通过 `CONFIG_FAKE_DISABLE` 擦除 `/proc/config.gz` 中的 `KSU`/`SuSFS`/`NoMount`/`BBG`/`AmneziaWG`/`IP6_NF_NAT` 等定制痕迹，同时保留真实的 `kernel.config` 发布到 Release）。
+4. **Baseband Guard (BBG)**（`https://github.com/vc-teahouse/Baseband-guard`）
    * 方式：官方 `setup.sh`；
    * **必须同时修改两处**：`security/Kconfig` 的 `config LSM` 默认值，以及 `out/.config` 中的 `CONFIG_LSM`（在 `selinux` 后追加 `,baseband_guard`），再启用 `CONFIG_BBG=y`。
-4. **Droidspaces / Linux 原生容器**（`https://github.com/ravindu644/Droidspaces-OSS`）
+5. **Droidspaces / Linux 原生容器**（`https://github.com/ravindu644/Droidspaces-OSS`）
    * 先打 **`001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch`**（用 Android 预留 ABI padding 吸收 `SYSVIPC` 结构体成员，保住 `/vendor_dlkm` 导出符号 CRC）；
+   * 再打 **`0001-Guard-USER_NS-for-non-root-users.patch`**（限制非 Root 普通 App 创建 `USER_NS`，消除未特权用户命名空间提权面）；
    * 仅启用 KABI 安全的容器选项：`PID_NS`、`USER_NS`、`SYSVIPC`、`POSIX_MQUEUE`、`IPC_NS`、`DEVTMPFS`、`BINFMT_MISC`、`MACVLAN`、`IP6_NF_NAT`、`IP_SET` 等。
-5. **NTSync 反向移植**（`https://github.com/WildKernels/kernel_patches`）
+6. **NTSync 反向移植**（`https://github.com/WildKernels/kernel_patches`）
    * 按序打 `common/ntsync/ntsync_compat_android15-6.6.patch` 与 `common/ntsync/ntsync_base.patch`，开启 `CONFIG_NTSYNC=y`。
-6. **NoMount**（`https://github.com/maxsteeel/nomount`，`dev` 分支）
+7. **NoMount**（`https://github.com/maxsteeel/nomount`，`dev` 分支）
    * 方式：官方 `kernel/setup.sh dev`（建立 `fs/nomount` 软链接并注入 VFS 钩子），开启 `CONFIG_NOMOUNT=y`。
-7. **零 KABI 影响的附加文件系统/队列**：
-   * `CONFIG_NTFS3_FS=y`、`CONFIG_NTFS3_LZX_XPRESS=y`、`CONFIG_SQUASHFS=y`（含 `XZ`/`ZSTD`）、`CONFIG_NET_SCH_CAKE=y`。
+8. **经审计的 ARM64 / 休眠 / F2FS 微优化**（`WildKernels/kernel_patches`）：
+   * `avoid_extra_s2idle_wake_attempts.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`（均零结构体/KABI 改动；已审计并排除含非法内核 NEON 的 `optimise_memcmp.patch` 与倒退的 `int_sqrt.patch`）。
+9. **AmneziaWG 原生内置**（`https://github.com/amnezia-vpn/amneziawg-linux-kernel-module`）：
+   * 由 `scripts/integrate_amneziawg.sh` 将内部 `wg_*` 符号、`allowedips_node`/`ratelimiter_entry` slab 名与 workqueue 名隔离为 `awg_*`，与 `CONFIG_WIREGUARD=y` 共存不冲突，开启 `CONFIG_AMNEZIAWG=y`。
+10. **`lib/zstd` 1.5.7 升级**（`https://github.com/facebook/zstd` `v1.5.7`）：
+    * 通过官方 `contrib/linux-kernel` importer (`make import`) 将内核 `lib/zstd` 从 1.5.2 升级到 1.5.7（本机 `CRYPTO_ZSTD`/`F2FS_FS_ZSTD`/`SQUASHFS_ZSTD` 全内置）。
+11. **零 KABI 影响的附加文件系统/队列**：
+    * `CONFIG_NTFS3_FS=y`、`CONFIG_NTFS3_LZX_XPRESS=y`、`CONFIG_SQUASHFS=y`（含 `XZ`/`ZSTD`）、`CONFIG_NET_SCH_CAKE=y`。
 
 ---
 
@@ -149,6 +162,8 @@ gh run view <RUN_ID> --log-failed
 * **精准路径过滤**：仅追踪真正影响内核镜像的上游路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`WildKernels/kernel_patches`（`common/ntsync`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
 * **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化则自动编译发布新 Release 并在 Release Notes 附上各组件 diff 链接；
 * **内核本体仅提醒不盲追**：定时任务同时监测 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`），发现新提交时仅创建/更新一个追踪 Issue 提醒，绝不擅自改动锁定的 `kernel_commit` 与 `vermagic`，避免破坏现有 `/vendor_dlkm` 兼容。
+* **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
+* **CI 加速与现代化**：工作流已接入 `ccache`（`CC="ccache clang"` + `actions/cache@v6` 持久化），并将所有 GitHub Actions 升级至 Node 24 原生大版本（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）。
 * 如需调整频率（如改为半月一次 `0 20 1,15 * *`），直接修改 `.github/workflows/build.yml` 的 `schedule.cron` 即可。
 
 ---
@@ -157,4 +172,4 @@ gh run view <RUN_ID> --log-failed
 1. **自动打包同 Commit 配套的 `NoMount` 元模块 ZIP**：在 `build.yml` 中引入 Zig 编译步骤，将内核集成的同一个 `maxsteeel/nomount` commit 编译成配套 `NoMount-<sha>.zip` 直接随内核一起上传到 Release，彻底杜绝内核与元模块版本错位。
 2. ~~**支持 BakaSU `dev`（`uapi = 7`）无缝切换**~~（已完成）：`scripts/apply_susfs.sh` 已按 `BAKASU_REF` 动态拉取对应分支的 `setup.sh`。
 3. ~~**动态读取 `KERNELVERSION`**~~（已完成）：`build.yml` 已自动从 `sm8750/Makefile` 读取 `VERSION.PATCHLEVEL.SUBLEVEL`。
-4. **实验性分支**：测试 `lz4kd` + 新版 `lib/zstd`（1.5.7）或集成到自建 YAAP（纯 AOSP 无 LineageOS 痕迹）ROM。
+4. **实验性分支**：测试 `lz4kd` 或集成到自建 YAAP（纯 AOSP 无 LineageOS 痕迹）ROM；已审计排除不支持 6.6 且破坏 `pglist_data` KABI 的 `kcompressd`、含非法内核 NEON 指令的 `optimise_memcmp.patch` 以及与无线 ADB 冲突的 `usbadb-gate`。

@@ -9,16 +9,18 @@
 | 类别 | 特性 | 说明 |
 | :--- | :--- | :--- |
 | **Root 与隐蔽** | **BakaSU (`main`)** | 内核内置（Built-in），SUSFS Inline Hook，自带图形化 SuSFS 管理界面，默认关闭 `KSU_DEBUG` / `KPM` 以最小化暴露面 |
-| **Root 与隐蔽** | **SuSFS (`gki-android15-6.6`)** | 完整启用 `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect` |
+| **Root 与隐蔽** | **SuSFS (`gki-android15-6.6`) + 隐蔽加固** | 完整启用 `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`，叠加 **Unicode 绕过修复**、**隐藏 ADB/JDWP 调试套接字**与 **`/proc/config.gz` 敏感项擦除** |
 | **无挂载重定向** | **NoMount (`dev`)** | 内核 VFS 层路径重定向，减少或消除传统 OverlayFS / Magic Mount 产生的 `Mount Gap` |
 | **分区防砖保护** | **Baseband Guard (BBG)** | 基于 Linux Security Module (LSM)，拦截对 `modem` / `baseband` / `persist` / `efs` 等关键分区的未授权写入 |
 | **PC 游戏模拟** | **NTSync** | Linux 6.14 `/dev/ntsync` 反向移植，给 Winlator / Wine / Box64 提供内核级同步加速 |
-| **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，并打入 **`SYSVIPC` KABI 保护补丁**以维持现有 `/vendor_dlkm` 模块符号 CRC 一致 |
+| **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，打入 **`SYSVIPC` KABI 保护补丁**与 **非 Root `USER_NS` 权限隔离补丁** |
+| **抗 DPI 隧道** | **AmneziaWG（内置共存）** | 原生内核态 AmneziaWG（自动隔离符号与 slab/workqueue 名称），与系统自带 WireGuard 共存 |
+| **压缩与底层优化** | **`lib/zstd` 1.5.7 + 休眠/存储微调** | 内核 `lib/zstd` 升级至 `v1.5.7`，叠加 `s2idle` 唤醒优化、16B `clear_page` 对齐与 F2FS 6ms 解拥塞超时 |
 | **文件系统与网络** | **NTFS3 / SquashFS / CAKE** | 原生 OTG 读写 Windows NTFS 硬盘、支持 SquashFS（XZ/ZSTD）与 CAKE 队列算法（同时保留原内核自带的 BBR / WireGuard / eBPF / TPROXY / USB HID） |
-| **驱动兼容性** | **精确锁定 `vermagic`** | 直接基于实机 `/proc/config.gz`（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），锁定 `6.6.144-4k-g01ee97578159` 并去除 `+`/`-dirty` 后缀，直接兼容现有 `/vendor_dlkm/lib/modules/*.ko` |
+| **驱动与 KABI 门禁** | **锁定 `vermagic` + KABI CRC 校验** | 直接基于实机 `/proc/config.gz`（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），锁定 `6.6.144-4k-g01ee97578159` 并去除 `+`/`-dirty` 后缀，CI 自动比对 `vmlinux` 全量导出符号 CRC，确保 `/vendor_dlkm/*.ko` 兼容 |
 
 ## Release 版本说明
-* **Full 满血版**（`v6.6.144-full-*`）：包含上述全部特性（BakaSU + SuSFS + NoMount + BBG + NTSync + Droidspaces + NTFS3/SquashFS/CAKE）。
+* **Full 满血版**（`v6.6.144-full-*`）：包含上述全部特性（BakaSU + SuSFS + 隐蔽加固 + NoMount + BBG + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7 + 休眠/F2FS 微调 + NTFS3/SquashFS/CAKE）。
 * **Pure 纯净版**（`v6.6.144-20261212-0308`）：仅包含 BakaSU + SuSFS，适合作为最简基线或对照兜底。
 * 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性重新编译；工作流同时每周定时巡检各上游组件（仅检测内核相关路径变更），有实质更新时才自动编译并发布新版 `Full` Release。
 

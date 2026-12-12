@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 KERNEL_DIR="${1:?Usage: apply_susfs.sh <kernel_dir> <base_defconfig> <susfs_dir> <patches_dir> <droidspaces_dir>}"
 BASE_DEFCONFIG="${2:?}"
 SUSFS_DIR="${3:?}"
@@ -16,6 +18,12 @@ ENABLE_DROIDSPACES="${ENABLE_DROIDSPACES:-true}"
 ENABLE_NTSYNC="${ENABLE_NTSYNC:-true}"
 ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-true}"
 ENABLE_EXTRA_FS="${ENABLE_EXTRA_FS:-true}"
+ENABLE_STEALTH_HARDENING="${ENABLE_STEALTH_HARDENING:-true}"
+ENABLE_PERF_TWEAKS="${ENABLE_PERF_TWEAKS:-true}"
+ENABLE_AMNEZIAWG="${ENABLE_AMNEZIAWG:-true}"
+ENABLE_ZSTD_157="${ENABLE_ZSTD_157:-true}"
+AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
+ZSTD_DIR="${ZSTD_DIR:-}"
 
 cd "$KERNEL_DIR"
 
@@ -49,41 +57,75 @@ apply_patch() {
   fi
 }
 
-echo "=== [1/8] Integrating BakaSU (${BAKASU_REF}) ==="
+echo "=== [1/12] Integrating BakaSU (${BAKASU_REF}) ==="
 curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s -- "$BAKASU_REF"
 
-echo "=== [2/8] Applying SuSFS (${SUSFS_BRANCH}) ==="
+echo "=== [2/12] Applying SuSFS (${SUSFS_BRANCH}) ==="
 cp -v "$SUSFS_DIR"/kernel_patches/fs/* ./fs/
 cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* ./include/linux/
 apply_patch "SuSFS" "$SUSFS_DIR/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
 
+if [ "$ENABLE_STEALTH_HARDENING" = "true" ]; then
+  echo "=== [3/12] Applying stealth & security hardening patches (Unicode, ADB/JDWP sockets, fake_config) ==="
+  apply_patch "Unicode bypass fix" "$KERNEL_PATCHES_DIR/common/unicode_bypass_fix_6.1+.patch"
+  apply_patch "Hide ADB/JDWP sockets" "$KERNEL_PATCHES_DIR/common/hide_adb_jdwp_sockets.patch"
+  apply_patch "Fake /proc/config.gz" "$KERNEL_PATCHES_DIR/common/fake_config.patch"
+fi
+
 if [ "$ENABLE_BBG" = "true" ]; then
-  echo "=== [3/8] Integrating Baseband Guard (BBG) ==="
+  echo "=== [4/12] Integrating Baseband Guard (BBG) ==="
   curl -fLSs "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh" | bash
   sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
   grep -n "baseband_guard" security/Kconfig
 fi
 
 if [ "$ENABLE_DROIDSPACES" = "true" ]; then
-  echo "=== [4/8] Applying Droidspaces SYSVIPC KABI patch (preserves MODVERSIONS CRCs) ==="
+  echo "=== [5/12] Applying Droidspaces SYSVIPC KABI & USER_NS non-root guard ==="
   DS_PATCH="$DROIDSPACES_DIR/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
   apply_patch "Droidspaces SYSVIPC KABI" "$DS_PATCH"
+  apply_patch "Guard USER_NS for non-root" "$KERNEL_PATCHES_DIR/common/droidspaces/0001-Guard-USER_NS-for-non-root-users.patch"
 fi
 
 if [ "$ENABLE_NTSYNC" = "true" ]; then
-  echo "=== [5/8] Applying NTSync backport (android15-6.6) ==="
+  echo "=== [6/12] Applying NTSync backport (android15-6.6) ==="
   apply_patch "NTSync compat" "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_compat_android15-6.6.patch"
   apply_patch "NTSync base" "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_base.patch"
 fi
 
 if [ "$ENABLE_NOMOUNT" = "true" ]; then
-  echo "=== [6/8] Integrating NoMount (mountless VFS redirection) ==="
+  echo "=== [7/12] Integrating NoMount (mountless VFS redirection) ==="
   curl -fLSs "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh" | bash -s dev
   test -L "fs/nomount" || { echo "ERROR: fs/nomount symlink missing!"; exit 1; }
   check_rejects "NoMount"
 fi
 
-echo "=== [7/8] Applying optimal Kconfig (4K + locked vermagic + KABI-safe feature set) ==="
+if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then
+  echo "=== [8/12] Applying audited ARM64 / s2idle / F2FS micro-optimizations ==="
+  apply_patch "Avoid extra s2idle wake attempts" "$KERNEL_PATCHES_DIR/common/avoid_extra_s2idle_wake_attempts.patch"
+  apply_patch "Align clear_page to 16 bytes" "$KERNEL_PATCHES_DIR/common/clear_page_16bytes_align.patch"
+  apply_patch "F2FS reduce congestion timeout" "$KERNEL_PATCHES_DIR/common/f2fs_reduce_congestion.patch"
+fi
+
+if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
+  echo "=== [9/12] Integrating AmneziaWG (in-tree built-in alongside WireGuard) ==="
+  if [ -z "$AMNEZIAWG_DIR" ] || [ ! -d "$AMNEZIAWG_DIR" ]; then
+    echo "ERROR: ENABLE_AMNEZIAWG=true requires AMNEZIAWG_DIR to be set!" >&2
+    exit 1
+  fi
+  bash "${SCRIPT_DIR}/integrate_amneziawg.sh" "$KERNEL_DIR" "$AMNEZIAWG_DIR"
+fi
+
+if [ "$ENABLE_ZSTD_157" = "true" ]; then
+  echo "=== [10/12] Upgrading in-tree lib/zstd to v1.5.7 ==="
+  if [ -z "$ZSTD_DIR" ] || [ ! -d "$ZSTD_DIR/contrib/linux-kernel" ]; then
+    echo "ERROR: ENABLE_ZSTD_157=true requires ZSTD_DIR to be set!" >&2
+    exit 1
+  fi
+  make -C "$ZSTD_DIR/contrib/linux-kernel" import LINUX="$KERNEL_DIR"
+  grep -m1 "ZSTD_VERSION_RELEASE" include/linux/zstd_lib.h || true
+fi
+
+echo "=== [11/12] Applying optimal Kconfig (4K + locked vermagic + KABI-safe feature set) ==="
 mkdir -p out
 cp "$BASE_DEFCONFIG" out/.config
 
@@ -181,6 +223,11 @@ if [ "$ENABLE_EXTRA_FS" = "true" ]; then
   scripts/config --file out/.config --enable NET_SCH_CAKE
 fi
 
+if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
+  scripts/config --file out/.config --enable AMNEZIAWG
+  scripts/config --file out/.config --disable AMNEZIAWG_DEBUG
+fi
+
 if [ "$ENABLE_KPM" = "true" ]; then
   scripts/config --file out/.config --enable KPM
   scripts/config --file out/.config --enable KALLSYMS_ALL
@@ -188,10 +235,10 @@ else
   scripts/config --file out/.config --disable KPM || true
 fi
 
-echo "=== [8/8] Committing patched tree ==="
+echo "=== [12/12] Committing patched tree ==="
 git config user.name "github-actions[bot]"
 git config user.email "github-actions[bot]@users.noreply.github.com"
 git add -A
-git commit -q -m "Integrate BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces" || true
+git commit -q -m "Integrate BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7" || true
 
 echo "=== apply_susfs.sh completed cleanly ==="

@@ -44,8 +44,33 @@ on:
         required: false
         type: boolean
         default: true
+      enable_stealth_hardening:
+        description: "Enable stealth hardening (Unicode fix + hide ADB/JDWP sockets + fake /proc/config.gz)"
+        required: false
+        type: boolean
+        default: true
+      enable_perf_tweaks:
+        description: "Enable audited ARM64/s2idle/F2FS micro-optimizations"
+        required: false
+        type: boolean
+        default: true
+      enable_amneziawg:
+        description: "Enable AmneziaWG built-in alongside WireGuard"
+        required: false
+        type: boolean
+        default: true
+      enable_zstd_157:
+        description: "Upgrade in-tree lib/zstd to v1.5.7"
+        required: false
+        type: boolean
+        default: true
       enable_kpm:
         description: "Enable CONFIG_KPM (off recommended for minimal stealth footprint)"
+        required: false
+        type: boolean
+        default: false
+      allow_kabi_drift:
+        description: "Allow KABI symbol CRC drift (only set true if intentionally changing KABI)"
         required: false
         type: boolean
         default: false
@@ -82,7 +107,7 @@ jobs:
       changes_md_b64: ${{ steps.upstream.outputs.changes_md_b64 }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check upstream component commits
         id: upstream
@@ -104,7 +129,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Free disk space
         run: |
@@ -121,10 +146,18 @@ jobs:
 
       - name: Cache AOSP Clang toolchain
         id: cache-clang
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/clang
           key: aosp-clang-r547379-v1
+
+      - name: Cache ccache compiler artifacts
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-sm8750-${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-sm8750-${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}-
 
       - name: Download AOSP Clang (r547379)
         if: steps.cache-clang.outputs.cache-hit != 'true'
@@ -134,10 +167,12 @@ jobs:
             | tar -xz -C "${{ github.workspace }}/clang"
           "${{ github.workspace }}/clang/bin/clang" --version
 
-      - name: Clone kernel, sm8750-modules, SuSFS, kernel_patches & Droidspaces
+      - name: Clone kernel, sm8750-modules, SuSFS, kernel_patches, Droidspaces, AmneziaWG & zstd
         env:
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
+          ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
         run: |
           mkdir -p sm8750
           cd sm8750
@@ -161,9 +196,16 @@ jobs:
           git clone --depth 1 -b "$SUSFS_BRANCH" https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
           git clone --depth 1 https://github.com/WildKernels/kernel_patches.git kernel_patches
           git clone --depth 1 https://github.com/ravindu644/Droidspaces-OSS.git Droidspaces-OSS
+          if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
+            git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git amneziawg
+            git -C amneziawg log -1 --oneline
+          fi
+          if [ "$ENABLE_ZSTD_157" = "true" ]; then
+            git clone --depth 1 -b v1.5.7 https://github.com/facebook/zstd.git zstd-1.5.7
+          fi
           git -C susfs4ksu log -1 --oneline
 
-      - name: Apply BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces
+      - name: Apply BakaSU + SuSFS + Hardening + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd
         env:
           LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
@@ -173,9 +215,15 @@ jobs:
           ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
           ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
           ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
+          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
+          ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
+          ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
+          AMNEZIAWG_DIR: ${{ github.workspace }}/amneziawg
+          ZSTD_DIR: ${{ github.workspace }}/zstd-1.5.7
         run: |
-          chmod +x scripts/apply_susfs.sh
+          chmod +x scripts/apply_susfs.sh scripts/integrate_amneziawg.sh
           bash scripts/apply_susfs.sh \
             "${{ github.workspace }}/sm8750" \
             "${{ github.workspace }}/configs/ktm_6.6.144_base_defconfig" \
@@ -184,23 +232,43 @@ jobs:
             "${{ github.workspace }}/Droidspaces-OSS"
 
       - name: Build kernel Image
+        env:
+          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 4G
+          CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime
+          CCACHE_NOHASHDIR: "true"
         run: |
           export PATH="${{ github.workspace }}/clang/bin:$PATH"
           export LOCALVERSION=""
           export KBUILD_BUILD_USER="build-user"
           export KBUILD_BUILD_HOST="build-host"
           export KBUILD_BUILD_VERSION="1"
+          if [ "$ENABLE_STEALTH_HARDENING" = "true" ]; then
+            export CONFIG_FAKE_DISABLE="CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_KSU_MULTI_MANAGER_SUPPORT CONFIG_NOMOUNT CONFIG_BBG CONFIG_NTSYNC CONFIG_AMNEZIAWG CONFIG_IP6_NF_NAT CONFIG_USER_NS CONFIG_PID_NS CONFIG_SYSVIPC CONFIG_IPC_NS CONFIG_POSIX_MQUEUE"
+          fi
+          mkdir -p "$CCACHE_DIR"
+          ccache -z
           cd "${{ github.workspace }}/sm8750"
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS olddefconfig
           echo "=== Key feature config values ==="
-          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|ARM64_4K|MODVERSIONS)" out/.config || true
-          make -j"$(nproc)" $MAKE_ARGS Image
+          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|ARM64_4K|MODVERSIONS)" out/.config || true
+          make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" Image
+          echo "=== ccache stats ==="
+          ccache -s
 
-      - name: Verify built Image vermagic and feature symbols
+      - name: Verify built Image vermagic, feature symbols & KABI CRCs
         env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
           EXPECTED_VER: ${{ env.KERNEL_VER }}${{ inputs.localversion || '-4k-g01ee97578159' }}
+          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
+          ALLOW_KABI_DRIFT: ${{ inputs.allow_kabi_drift == true && 'true' || 'false' }}
         run: |
+          export PATH="${{ github.workspace }}/clang/bin:$PATH"
           IMG="${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image"
           VML="${{ github.workspace }}/sm8750/out/vmlinux"
           ls -lh "$IMG"
@@ -211,7 +279,25 @@ jobs:
             exit 1
           fi
           echo "=== Checking symbols in vmlinux ==="
-          nm "$VML" | grep -E "ksu_handle_|susfs_add_sus_path|susfs_add_sus_map|ntsync_|nomount_|bbg_" | head -n 25 || true
+          llvm-nm "$VML" | grep -E "ksu_handle_|susfs_add_sus_path|susfs_add_sus_map|ntsync_|nomount_|bbg_|awg_device_init" | head -n 30 || true
+          if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
+            if ! llvm-nm "$VML" | grep -q " awg_device_init$"; then
+              echo "::error::AmneziaWG symbol awg_device_init missing from vmlinux!"
+              exit 1
+            fi
+          fi
+          if [ "$ENABLE_STEALTH_HARDENING" = "true" ] && [ -f "${{ github.workspace }}/sm8750/out/kernel/config_data.gz" ]; then
+            echo "=== Verifying /proc/config.gz stealth scrubbing ==="
+            if zcat "${{ github.workspace }}/sm8750/out/kernel/config_data.gz" | grep -qE "^CONFIG_(KSU|NOMOUNT|BBG|AMNEZIAWG)=y"; then
+              echo "::error::Sensitive CONFIG_* leaked into config_data.gz!"
+              exit 1
+            fi
+            echo "Verified: sensitive CONFIG_* entries scrubbed from config_data.gz."
+          fi
+          chmod +x scripts/check_kabi.sh
+          bash scripts/check_kabi.sh \
+            "${{ github.workspace }}/sm8750/out" \
+            "${{ github.workspace }}/kabi-crcs.txt.gz"
 
       - name: Package AnyKernel3 zip
         env:
@@ -220,6 +306,10 @@ jobs:
           ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
           ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
           ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
+          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
+          ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
+          ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
@@ -230,10 +320,10 @@ jobs:
           CHANGES_MD_B64: ${{ needs.check.outputs.changes_md_b64 }}
           PREV_RELEASE_TAG: ${{ needs.check.outputs.prev_release_tag }}
         run: |
-          if [ "$ENABLE_BBG" = "true" ] && [ "$ENABLE_NOMOUNT" = "true" ] && [ "$ENABLE_NTSYNC" = "true" ] && [ "$ENABLE_DROIDSPACES" = "true" ] && [ "$ENABLE_EXTRA_FS" = "true" ]; then
+          if [ "$ENABLE_BBG" = "true" ] && [ "$ENABLE_NOMOUNT" = "true" ] && [ "$ENABLE_NTSYNC" = "true" ] && [ "$ENABLE_DROIDSPACES" = "true" ] && [ "$ENABLE_EXTRA_FS" = "true" ] && [ "$ENABLE_STEALTH_HARDENING" = "true" ] && [ "$ENABLE_PERF_TWEAKS" = "true" ] && [ "$ENABLE_AMNEZIAWG" = "true" ] && [ "$ENABLE_ZSTD_157" = "true" ]; then
             VARIANT="Full"
             VARIANT_LOWER="full"
-          elif [ "$ENABLE_BBG" = "false" ] && [ "$ENABLE_NOMOUNT" = "false" ] && [ "$ENABLE_NTSYNC" = "false" ] && [ "$ENABLE_DROIDSPACES" = "false" ] && [ "$ENABLE_EXTRA_FS" = "false" ]; then
+          elif [ "$ENABLE_BBG" = "false" ] && [ "$ENABLE_NOMOUNT" = "false" ] && [ "$ENABLE_NTSYNC" = "false" ] && [ "$ENABLE_DROIDSPACES" = "false" ] && [ "$ENABLE_EXTRA_FS" = "false" ] && [ "$ENABLE_STEALTH_HARDENING" = "false" ] && [ "$ENABLE_PERF_TWEAKS" = "false" ] && [ "$ENABLE_AMNEZIAWG" = "false" ] && [ "$ENABLE_ZSTD_157" = "false" ]; then
             VARIANT="Pure"
             VARIANT_LOWER="pure"
           else
@@ -243,6 +333,7 @@ jobs:
 
           BAKASU_SHA=$(git -C "${{ github.workspace }}/sm8750/KernelSU" rev-parse --short HEAD 2>/dev/null || echo "$BAKASU_REF")
           SUSFS_SHA=$(git -C "${{ github.workspace }}/susfs4ksu" rev-parse --short HEAD 2>/dev/null || echo "$SUSFS_BRANCH")
+          AWG_SHA=$(git -C "${{ github.workspace }}/amneziawg" rev-parse --short HEAD 2>/dev/null || echo "")
 
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
@@ -258,8 +349,9 @@ jobs:
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/release/Image
           cp "${{ github.workspace }}/sm8750/out/.config" dist/release/kernel.config
 
-          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ] && [ -n "$UPSTREAM_STATE_B64" ]; then
-            printf '%s' "$UPSTREAM_STATE_B64" | base64 -d > dist/release/upstream-state.env
+          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ]; then
+            [ -n "$UPSTREAM_STATE_B64" ] && printf '%s' "$UPSTREAM_STATE_B64" | base64 -d > dist/release/upstream-state.env
+            [ -f "${{ github.workspace }}/kabi-crcs.txt.gz" ] && cp "${{ github.workspace }}/kabi-crcs.txt.gz" dist/release/kabi-crcs.txt.gz
           fi
 
           {
@@ -269,10 +361,14 @@ jobs:
             echo "- **vermagic**: \`${KERNEL_VER}${LOCALVERSION_STR}\` (locked to match existing \`/vendor_dlkm\`)"
             echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook)"
             echo "- **Stealth**: SuSFS (\`${SUSFS_BRANCH}\` @ \`${SUSFS_SHA}\`)"
+            [ "$ENABLE_STEALTH_HARDENING" = "true" ] && echo "- **Stealth Hardening**: Unicode bypass fix + hidden ADB/JDWP sockets + scrubbed \`/proc/config.gz\`"
             [ "$ENABLE_NOMOUNT" = "true" ] && echo "- **Mountless VFS**: NoMount (\`dev\`)"
             [ "$ENABLE_BBG" = "true" ] && echo "- **Partition Protection**: Baseband Guard (BBG LSM)"
             [ "$ENABLE_NTSYNC" = "true" ] && echo "- **Gaming**: NTSync backport (\`/dev/ntsync\`)"
-            [ "$ENABLE_DROIDSPACES" = "true" ] && echo "- **Containers**: Droidspaces (KABI-safe SYSVIPC + PID/USER/IPC namespaces)"
+            [ "$ENABLE_DROIDSPACES" = "true" ] && echo "- **Containers**: Droidspaces (KABI-safe SYSVIPC + non-root \`USER_NS\` guard + PID/IPC namespaces)"
+            [ "$ENABLE_AMNEZIAWG" = "true" ] && echo "- **Obfuscated VPN**: AmneziaWG (\`${AWG_SHA:-built-in}\`, coexists with WireGuard)"
+            [ "$ENABLE_ZSTD_157" = "true" ] && echo "- **Compression**: In-tree \`lib/zstd\` upgraded to \`v1.5.7\`"
+            [ "$ENABLE_PERF_TWEAKS" = "true" ] && echo "- **ARM64 / Power / FS**: s2idle wakeup opt + 16B \`clear_page\` align + F2FS 6ms uncongestion"
             [ "$ENABLE_EXTRA_FS" = "true" ] && echo "- **Extra FS & Net**: NTFS3 + SquashFS (XZ/ZSTD) + CAKE qdisc"
             [ "$ENABLE_KPM" = "true" ] && echo "- **KPM**: Enabled (\`CONFIG_KPM=y\`)"
           } > dist/release_notes.md
@@ -301,14 +397,14 @@ jobs:
           ls -lh dist/release/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OnePlusAce6-ktm-${{ env.KERNEL_VER }}-${{ env.VARIANT }}-${{ env.DATE_TAG }}
           path: dist/release/*
 
       - name: Publish GitHub Release
         if: ${{ inputs.publish_release != false }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG_NAME }}
           name: "OnePlus Ace 6 (ktm) ${{ env.KERNEL_VER }}-4k ${{ env.VARIANT }} (${{ env.DATE_TAG }})"
