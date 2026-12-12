@@ -1,4 +1,4 @@
-name: Build OnePlus Ace 6 (ktm) BakaSU + SuSFS Kernel
+name: Build OnePlus Ace 6 (ktm) Custom Kernel
 
 on:
   workflow_dispatch:
@@ -49,6 +49,10 @@ on:
         required: false
         type: boolean
         default: false
+      release_tag:
+        description: "Custom Release tag (leave blank for auto: v6.6.144-<variant>-<timestamp>)"
+        required: false
+        default: ""
       publish_release:
         description: "Create a GitHub Release with build artifacts"
         required: false
@@ -162,40 +166,86 @@ jobs:
           nm "$VML" | grep -E "ksu_handle_|susfs_add_sus_path|susfs_add_sus_map|ntsync_|nomount_|bbg_" | head -n 25 || true
 
       - name: Package AnyKernel3 zip
+        env:
+          ENABLE_BBG: ${{ inputs.enable_bbg != false && 'true' || 'false' }}
+          ENABLE_NOMOUNT: ${{ inputs.enable_nomount != false && 'true' || 'false' }}
+          ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
+          ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
+          ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
+          ENABLE_KPM: ${{ inputs.enable_kpm || 'false' }}
+          CUSTOM_TAG: ${{ inputs.release_tag || '' }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
+          LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
         run: |
+          if [ "$ENABLE_BBG" = "true" ] && [ "$ENABLE_NOMOUNT" = "true" ] && [ "$ENABLE_NTSYNC" = "true" ] && [ "$ENABLE_DROIDSPACES" = "true" ] && [ "$ENABLE_EXTRA_FS" = "true" ]; then
+            VARIANT="Full"
+            VARIANT_LOWER="full"
+          elif [ "$ENABLE_BBG" = "false" ] && [ "$ENABLE_NOMOUNT" = "false" ] && [ "$ENABLE_NTSYNC" = "false" ] && [ "$ENABLE_DROIDSPACES" = "false" ] && [ "$ENABLE_EXTRA_FS" = "false" ]; then
+            VARIANT="Pure"
+            VARIANT_LOWER="pure"
+          else
+            VARIANT="Custom"
+            VARIANT_LOWER="custom"
+          fi
+
+          BAKASU_SHA=$(git -C "${{ github.workspace }}/sm8750/KernelSU" rev-parse --short HEAD 2>/dev/null || echo "$BAKASU_REF")
+          SUSFS_SHA=$(git -C "${{ github.workspace }}/susfs4ksu" rev-parse --short HEAD 2>/dev/null || echo "$SUSFS_BRANCH")
+
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp "${{ github.workspace }}/anykernel/anykernel.sh" AnyKernel3/anykernel.sh
+          sed -i "s/^kernel.string=.*/kernel.string=OnePlus Ace 6 (ktm) 6.6.144-4k ${VARIANT} (BakaSU + SuSFS)/" AnyKernel3/anykernel.sh
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" AnyKernel3/Image
+
           mkdir -p dist
           DATE_TAG=$(date -u +%Y%m%d-%H%M)
-          ZIP_NAME="AnyKernel3-OnePlusAce6-ktm-6.6.144-BakaSU-SuSFS-Full-${DATE_TAG}.zip"
+          ZIP_NAME="AnyKernel3-OnePlusAce6-ktm-6.6.144-${VARIANT}-${DATE_TAG}.zip"
+          TAG_NAME="${CUSTOM_TAG:-v6.6.144-${VARIANT_LOWER}-${DATE_TAG}}"
           (cd AnyKernel3 && zip -r9 "../dist/${ZIP_NAME}" .)
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/Image
           cp "${{ github.workspace }}/sm8750/out/.config" dist/kernel.config
-          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
-          echo "DATE_TAG=${DATE_TAG}" >> "$GITHUB_ENV"
+
+          {
+            echo "Built from \`LineageOS/android_kernel_oneplus_sm8750\` (\`lineage-24.0\`, commit \`${KERNEL_COMMIT}\`)"
+            echo ""
+            echo "- **Variant**: ${VARIANT}"
+            echo "- **vermagic**: \`6.6.144${LOCALVERSION_STR}\` (locked to match existing \`/vendor_dlkm\`)"
+            echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook)"
+            echo "- **Stealth**: SuSFS (\`${SUSFS_BRANCH}\` @ \`${SUSFS_SHA}\`)"
+            [ "$ENABLE_NOMOUNT" = "true" ] && echo "- **Mountless VFS**: NoMount (\`dev\`)"
+            [ "$ENABLE_BBG" = "true" ] && echo "- **Partition Protection**: Baseband Guard (BBG LSM)"
+            [ "$ENABLE_NTSYNC" = "true" ] && echo "- **Gaming**: NTSync backport (\`/dev/ntsync\`)"
+            [ "$ENABLE_DROIDSPACES" = "true" ] && echo "- **Containers**: Droidspaces (KABI-safe SYSVIPC + PID/USER/IPC namespaces)"
+            [ "$ENABLE_EXTRA_FS" = "true" ] && echo "- **Extra FS & Net**: NTFS3 + SquashFS (XZ/ZSTD) + CAKE qdisc"
+            [ "$ENABLE_KPM" = "true" ] && echo "- **KPM**: Enabled (\`CONFIG_KPM=y\`)"
+          } > dist/release_notes.md
+
+          {
+            echo "VARIANT=${VARIANT}"
+            echo "ZIP_NAME=${ZIP_NAME}"
+            echo "DATE_TAG=${DATE_TAG}"
+            echo "TAG_NAME=${TAG_NAME}"
+          } >> "$GITHUB_ENV"
           ls -lh dist/
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OnePlusAce6-ktm-BakaSU-SuSFS-Full-${{ env.DATE_TAG }}
-          path: dist/
+          name: OnePlusAce6-ktm-6.6.144-${{ env.VARIANT }}-${{ env.DATE_TAG }}
+          path: |
+            dist/${{ env.ZIP_NAME }}
+            dist/Image
+            dist/kernel.config
 
       - name: Publish GitHub Release
         if: ${{ inputs.publish_release != false }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v6.6.144-full-${{ env.DATE_TAG }}
-          name: "OnePlus Ace 6 (ktm) 6.6.144-4k BakaSU + SuSFS Full (${{ env.DATE_TAG }})"
-          body: |
-            Built from `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0`, commit `01ee97578159bc9cb2a60f559d20510ce33add6a`)
-            - **Root**: BakaSU (`main`, Built-in, SUSFS Inline Hook)
-            - **Stealth**: SuSFS (`gki-android15-6.6`) + **NoMount** (mountless VFS redirection)
-            - **Protection**: **Baseband Guard (BBG)** LSM partition protection
-            - **Gaming / Linux**: **NTSync** backport (Winlator/Wine) + **Droidspaces** (KABI-safe SYSVIPC + PID/USER/IPC namespaces) + **NTFS3 / SquashFS / CAKE**
-            - **vermagic**: `6.6.144-4k-g01ee97578159` (locked to match existing `/vendor_dlkm`)
+          tag_name: ${{ env.TAG_NAME }}
+          name: "OnePlus Ace 6 (ktm) 6.6.144-4k ${{ env.VARIANT }} (${{ env.DATE_TAG }})"
+          body_path: dist/release_notes.md
           files: |
             dist/${{ env.ZIP_NAME }}
             dist/Image
