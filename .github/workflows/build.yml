@@ -100,6 +100,10 @@ jobs:
       - name: Build kernel Image
         run: |
           export PATH="${{ github.workspace }}/clang/bin:$PATH"
+          export LOCALVERSION=""
+          export KBUILD_BUILD_USER="build-user"
+          export KBUILD_BUILD_HOST="build-host"
+          export KBUILD_BUILD_VERSION="1"
           cd "${{ github.workspace }}/sm8750"
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS olddefconfig
@@ -120,7 +124,7 @@ jobs:
             exit 1
           fi
           echo "Checking BakaSU / SuSFS symbols in vmlinux..."
-          nm "${{ github.workspace }}/sm8750/out/vmlinux" | grep -E "susfs_add_sus_path|susfs_add_sus_map|ksu_init" | head -n 10
+          nm "${{ github.workspace }}/sm8750/out/vmlinux" | grep -E "susfs_add_sus_path|susfs_add_sus_map|ksu_handle_" | head -n 10
 
       - name: Package AnyKernel3 zip
         run: |
