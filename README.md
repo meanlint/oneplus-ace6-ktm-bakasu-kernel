@@ -1,19 +1,34 @@
-# OnePlus Ace 6 (`PLQ110` / `ktm`) — BakaSU + SuSFS Kernel Builder
+# OnePlus Ace 6 (`PLQ110` / `ktm`) — Custom Kernel Builder (BakaSU + SuSFS + NoMount + BBG + NTSync + Droidspaces)
 
-基于 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`，精确锁定 commit `01ee97578159`）自动编译内置 **BakaSU + SuSFS** 的内核，适配运行 Project Infinity X / LineageOS 24.0（Android 17，`6.6.144-4k`）的一加 Ace 6。
+基于 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`，精确锁定 commit `01ee97578159`）自动编译适配 **OnePlus Ace 6（`PLQ110` / `OP6113L1` / `ktm`，骁龙 8 Elite `SM8750`）** 的 `6.6.144-4k` 定制内核，适用于运行 Project Infinity X / LineageOS 24.0（Android 17）的设备。
 
-## 核心配置亮点
-* **精确保留 KMI / `vermagic`**：直接基于实机 `/proc/config.gz`（`4K` 页、无 LTO、CFI、BTF、`MODVERSIONS`），并锁定 `CONFIG_LOCALVERSION="-4k-g01ee97578159"`、关闭 `LOCALVERSION_AUTO`，直接兼容现有 `/vendor_dlkm/lib/modules/*.ko`。
-* **BakaSU 内置 + SuSFS Inline Hook**：采用 `Baka-SU/BakaSU`（`main` 分支）+ `simonpunk/susfs4ksu`（`gki-android15-6.6`），完整启用 `sus_path`、`sus_mount`、`sus_map`、`sus_kstat`、`spoof_uname`、`hide_ksu_susfs_symbols`、`spoof_cmdline_or_bootconfig`、`open_redirect`；默认关闭 `KPM` 和 `KSU_DEBUG` 以最小化暴露面。
-* **安全打包**：输出仅替换 `boot` 中内核 `Image` 的 AnyKernel3 刷机包（保留原 `dtb` 与 boot header v4）以及裸 `Image`。
+## 内置特性一览
+
+| 类别 | 特性 | 说明 |
+| :--- | :--- | :--- |
+| **Root 与隐蔽** | **BakaSU (`main`)** | 内核内置（Built-in），SUSFS Inline Hook，自带图形化 SuSFS 管理界面，默认关闭 `KSU_DEBUG` / `KPM` 以最小化暴露面 |
+| **Root 与隐蔽** | **SuSFS (`gki-android15-6.6`)** | 完整启用 `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect` |
+| **无挂载重定向** | **NoMount (`dev`)** | 内核 VFS 层路径重定向，减少或消除传统 OverlayFS / Magic Mount 产生的 `Mount Gap` |
+| **分区防砖保护** | **Baseband Guard (BBG)** | 基于 Linux Security Module (LSM)，拦截对 `modem` / `baseband` / `persist` / `efs` 等关键分区的未授权写入 |
+| **PC 游戏模拟** | **NTSync** | Linux 6.14 `/dev/ntsync` 反向移植，给 Winlator / Wine / Box64 提供内核级同步加速 |
+| **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，并打入 **`SYSVIPC` KABI 保护补丁**以维持现有 `/vendor_dlkm` 模块符号 CRC 一致 |
+| **文件系统与网络** | **NTFS3 / SquashFS / CAKE** | 原生 OTG 读写 Windows NTFS 硬盘、支持 SquashFS（XZ/ZSTD）与 CAKE 队列算法（同时保留原内核自带的 BBR / WireGuard / eBPF / TPROXY / USB HID） |
+| **驱动兼容性** | **精确锁定 `vermagic`** | 直接基于实机 `/proc/config.gz`（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），锁定 `6.6.144-4k-g01ee97578159` 并去除 `+`/`-dirty` 后缀，直接兼容现有 `/vendor_dlkm/lib/modules/*.ko` |
+
+## Release 版本说明
+* **Full 满血版**（`v6.6.144-full-*`）：包含上述全部特性（BakaSU + SuSFS + NoMount + BBG + NTSync + Droidspaces + NTFS3/SquashFS/CAKE）。
+* **Pure 纯净版**（`v6.6.144-20261212-0308`）：仅包含 BakaSU + SuSFS，适合作为最简基线或对照兜底。
+* 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性重新编译。
 
 ## 刷入前必读（安全流程）
-1. **先备份**：刷入前先备份当前能正常开机的 `boot_a/b` 和 `init_boot_a/b`。
-2. **还原 `init_boot`**：如果当前是通过修补 `init_boot` 挂载原版 KernelSU LKM，刷入内置 BakaSU 内核后请把 `init_boot` 恢复为原版未修补镜像，并安装 **BakaSU 管理器** 与 **susfs4ksu 用户态模块**。
-3. **刷入方式**：推荐用兼容的内核刷写工具（如 HorizonKernelFlasher / Kernel Flasher）刷入 `AnyKernel3-*.zip`，或用原 `boot.img` 解包替换 `Image` 后先 `fastboot boot new_boot.img` 临时启动测试 Wi-Fi、信号、指纹、触控正常再正式刷入。
+1. **先备份**：刷入前务必备份当前槽位的 `boot_a/b` 和 `init_boot_a/b`。
+2. **还原 `init_boot`**：如果当前是通过修补 `init_boot` 挂载原版 KernelSU LKM，刷入内置 BakaSU 内核后请把 `init_boot` 恢复为原版未修补镜像，并安装 **BakaSU 管理器**（管理器已内置 SuSFS 图形配置界面，无需再装第三方 `susfs4ksu` 用户态模块）。
+3. **刷入方式**：
+   * 推荐在系统内使用 **Kernel Flasher** / **HorizonKernelFlasher** 先备份原 `boot`，再直接刷入 `AnyKernel3-*.zip`（脚本仅替换 `boot` 中的 `Image`，自动保留原 `dtb` 与 boot header v4）；
+   * 或将原 `boot.img` 解包替换 `Image` 重打包后，在电脑上先用 `fastboot boot new_boot.img` 临时启动测试 Wi-Fi、信号、指纹、触控正常再正式刷入。
 
-## 针对 LineageOS / Project Infinity X 的推荐 SuSFS 隐藏路径
-装好 `susfs4ksu` 用户态模块后，可尝试将以下路径加入 `sus_path` / `sus_map`：
+## LineageOS / Project Infinity X 推荐 SuSFS 隐藏路径
+进入 BakaSU 管理器内置的 **SuSFS** 页面，可在 **Path (`sus_path`)** / **Map (`sus_map`)** 中按需添加：
 * `/system/addon.d`
 * `/system/framework/org.lineageos.platform-res.apk`
 * `/system/framework/org.lineageos.platform.jar`
