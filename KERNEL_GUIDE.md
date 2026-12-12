@@ -169,6 +169,7 @@ gh run view <RUN_ID> --log-failed
 * **内核本体仅提醒不盲追**：定时任务同时监测 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`），发现新提交时仅创建/更新一个追踪 Issue 提醒，绝不擅自改动锁定的 `kernel_commit` 与 `vermagic`，避免破坏现有 `/vendor_dlkm` 兼容。
 * **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
 * **CI 加速与现代化**：工作流已接入 `ccache`（`CC="ccache clang"` + `actions/cache@v6` 持久化），并将所有 GitHub Actions 升级至 Node 24 原生大版本（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）。
+* **自动防 60 天休眠保活**：定时巡检时顺带检查最近一次提交时间，仅当仓库连续 **>= 45 天无任何提交**时才自动推送一条空提交（`git commit --allow-empty`）重置 GitHub 的 60 天定时任务暂停计时器，平时零干扰、不产生多余文件。
 * 如需调整频率（如改为半月一次 `0 20 1,15 * *`），直接修改 `.github/workflows/build.yml` 的 `schedule.cron` 即可。
 
 ---
