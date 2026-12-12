@@ -122,6 +122,10 @@ if [ "$ENABLE_ZSTD_157" = "true" ]; then
     exit 1
   fi
   make -C "$ZSTD_DIR/contrib/linux-kernel" import LINUX="$KERNEL_DIR"
+  if [ ! -f "$KERNEL_DIR/include/linux/unaligned.h" ]; then
+    find "$KERNEL_DIR/lib/zstd" "$KERNEL_DIR/include/linux" -maxdepth 3 -name '*.[ch]' \
+      -exec sed -i 's|<linux/unaligned\.h>|<asm/unaligned.h>|g' {} +
+  fi
   grep -m1 "ZSTD_VERSION_RELEASE" include/linux/zstd_lib.h || true
 fi
 

@@ -24,6 +24,9 @@ rm -rf "$DEST_DIR/tests" "$DEST_DIR/dkms.conf" "$DEST_DIR/Makefile"
 sed -i '/^[[:space:]]*select VFP$/d' "$DEST_DIR/Kconfig"
 sed -i 's/^[[:space:]]*default m$/\tdefault n/' "$DEST_DIR/Kconfig"
 
+# Ensure O=out in-tree builds resolve $(kbuild-dir) relative to $(srctree)
+sed -i 's|^[[:space:]]*kbuild-dir := \$(src)$|\tkbuild-dir := $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))|' "$DEST_DIR/Kbuild"
+
 # Namespace internal C symbols, slab cache structs, and workqueue names so
 # CONFIG_AMNEZIAWG=y coexists cleanly with CONFIG_WIREGUARD=y in vmlinux.
 python3 - "$DEST_DIR" <<'PYEOF'
