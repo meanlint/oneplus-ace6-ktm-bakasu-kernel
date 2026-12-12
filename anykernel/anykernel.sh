@@ -16,7 +16,7 @@ supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
 
-BLOCK=auto;
+BLOCK=boot;
 IS_SLOT_DEVICE=1;
 RAMDISK_COMPRESSION=auto;
 PATCH_VBMETA_FLAG=auto;
