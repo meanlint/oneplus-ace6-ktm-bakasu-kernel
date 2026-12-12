@@ -71,6 +71,40 @@ read_state_val() {
   fi
 }
 
+fetch_wildkernels_tree() {
+  local out_file="$1"
+  local attempt
+  for attempt in 1 2 3; do
+    if [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1; then
+      if gh api "repos/WildKernels/kernel_patches/git/trees/main?recursive=1" > "$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+        return 0
+      fi
+    else
+      if curl -fsSL --retry 2 "https://api.github.com/repos/WildKernels/kernel_patches/git/trees/main?recursive=1" > "$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+        return 0
+      fi
+    fi
+    sleep 3
+  done
+  echo "ERROR: Failed to fetch WildKernels/kernel_patches git tree" >&2
+  return 1
+}
+
+wild_blob_sha() {
+  local tree_json="$1"
+  local path="$2"
+  python3 - "$tree_json" "$path" <<'PYEOF'
+import json, sys
+tree = json.load(open(sys.argv[1])).get("tree", [])
+target = sys.argv[2]
+for item in tree:
+    if item.get("type") == "blob" and item.get("path") == target:
+        print(item["sha"])
+        sys.exit(0)
+sys.exit(1)
+PYEOF
+}
+
 echo "=== Resolving upstream component commits ==="
 BAKASU_KERNEL_SHA=$(github_path_sha "Baka-SU/BakaSU" "kernel" "$BAKASU_REF")
 assert_sha "BakaSU (kernel/)" "$BAKASU_KERNEL_SHA"
@@ -93,6 +127,32 @@ assert_sha "Droidspaces SYSVIPC KABI patch" "$DROIDSPACES_KABI_SHA"
 AMNEZIAWG_SHA=$(github_path_sha "amnezia-vpn/amneziawg-linux-kernel-module" "src")
 assert_sha "AmneziaWG (src/)" "$AMNEZIAWG_SHA"
 
+WILD_TREE_JSON=$(mktemp)
+PREV_STATE_FILE=$(mktemp)
+trap 'rm -f "$PREV_STATE_FILE" "$WILD_TREE_JSON"' EXIT
+
+fetch_wildkernels_tree "$WILD_TREE_JSON"
+WILD_UNICODE_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/unicode_bypass_fix_6.1+.patch")
+assert_sha "WildKernels unicode_bypass_fix_6.1+.patch" "$WILD_UNICODE_BLOB"
+
+WILD_HIDE_ADB_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/hide_adb_jdwp_sockets.patch")
+assert_sha "WildKernels hide_adb_jdwp_sockets.patch" "$WILD_HIDE_ADB_BLOB"
+
+WILD_FAKE_CONFIG_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/fake_config.patch")
+assert_sha "WildKernels fake_config.patch" "$WILD_FAKE_CONFIG_BLOB"
+
+WILD_USERNS_GUARD_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/droidspaces/0001-Guard-USER_NS-for-non-root-users.patch")
+assert_sha "WildKernels 0001-Guard-USER_NS-for-non-root-users.patch" "$WILD_USERNS_GUARD_BLOB"
+
+WILD_S2IDLE_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/avoid_extra_s2idle_wake_attempts.patch")
+assert_sha "WildKernels avoid_extra_s2idle_wake_attempts.patch" "$WILD_S2IDLE_BLOB"
+
+WILD_CLEAR_PAGE_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/clear_page_16bytes_align.patch")
+assert_sha "WildKernels clear_page_16bytes_align.patch" "$WILD_CLEAR_PAGE_BLOB"
+
+WILD_F2FS_CONG_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/f2fs_reduce_congestion.patch")
+assert_sha "WildKernels f2fs_reduce_congestion.patch" "$WILD_F2FS_CONG_BLOB"
+
 cat > "$OUT_STATE_FILE" <<EOF
 KERNEL_COMMIT=${KERNEL_COMMIT}
 BAKASU_KERNEL_SHA=${BAKASU_KERNEL_SHA}
@@ -102,13 +162,18 @@ BBG_SHA=${BBG_SHA}
 NTSYNC_SHA=${NTSYNC_SHA}
 DROIDSPACES_KABI_SHA=${DROIDSPACES_KABI_SHA}
 AMNEZIAWG_SHA=${AMNEZIAWG_SHA}
+WILD_UNICODE_BLOB=${WILD_UNICODE_BLOB}
+WILD_HIDE_ADB_BLOB=${WILD_HIDE_ADB_BLOB}
+WILD_FAKE_CONFIG_BLOB=${WILD_FAKE_CONFIG_BLOB}
+WILD_USERNS_GUARD_BLOB=${WILD_USERNS_GUARD_BLOB}
+WILD_S2IDLE_BLOB=${WILD_S2IDLE_BLOB}
+WILD_CLEAR_PAGE_BLOB=${WILD_CLEAR_PAGE_BLOB}
+WILD_F2FS_CONG_BLOB=${WILD_F2FS_CONG_BLOB}
 EOF
 
 echo "--- Current upstream state ---"
 cat "$OUT_STATE_FILE"
 
-PREV_STATE_FILE=$(mktemp)
-trap 'rm -f "$PREV_STATE_FILE"' EXIT
 HAS_PREV="false"
 PREV_RELEASE_TAG=""
 
@@ -147,6 +212,23 @@ compare_component() {
   fi
 }
 
+compare_blob() {
+  local key="$1"
+  local label="$2"
+  local cur="$3"
+  local history_url="$4"
+  local prev
+  prev=$(read_state_val "$PREV_STATE_FILE" "$key")
+  if [ "$prev" != "$cur" ]; then
+    HAS_CHANGES="true"
+    if [ -n "$prev" ]; then
+      echo "- **${label}**: \`${prev:0:7}\` → \`${cur:0:7}\` ([history](${history_url}))" >> "$OUT_CHANGES_FILE"
+    else
+      echo "- **${label}**: \`${cur:0:7}\` ([history](${history_url}))" >> "$OUT_CHANGES_FILE"
+    fi
+  fi
+}
+
 if [ "$HAS_PREV" = "false" ]; then
   HAS_CHANGES="true"
   echo "- Initial upstream tracking baseline recorded" >> "$OUT_CHANGES_FILE"
@@ -159,6 +241,13 @@ else
   compare_component "NTSYNC_SHA" "NTSync (\`common/ntsync\`)" "$NTSYNC_SHA" "https://github.com/WildKernels/kernel_patches/compare"
   compare_component "DROIDSPACES_KABI_SHA" "Droidspaces SYSVIPC KABI" "$DROIDSPACES_KABI_SHA" "https://github.com/ravindu644/Droidspaces-OSS/compare"
   compare_component "AMNEZIAWG_SHA" "AmneziaWG (\`src/\`)" "$AMNEZIAWG_SHA" "https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/compare"
+  compare_blob "WILD_UNICODE_BLOB" "WildKernels \`unicode_bypass_fix_6.1+.patch\`" "$WILD_UNICODE_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/unicode_bypass_fix_6.1+.patch"
+  compare_blob "WILD_HIDE_ADB_BLOB" "WildKernels \`hide_adb_jdwp_sockets.patch\`" "$WILD_HIDE_ADB_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/hide_adb_jdwp_sockets.patch"
+  compare_blob "WILD_FAKE_CONFIG_BLOB" "WildKernels \`fake_config.patch\`" "$WILD_FAKE_CONFIG_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/fake_config.patch"
+  compare_blob "WILD_USERNS_GUARD_BLOB" "WildKernels \`0001-Guard-USER_NS-for-non-root-users.patch\`" "$WILD_USERNS_GUARD_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/droidspaces/0001-Guard-USER_NS-for-non-root-users.patch"
+  compare_blob "WILD_S2IDLE_BLOB" "WildKernels \`avoid_extra_s2idle_wake_attempts.patch\`" "$WILD_S2IDLE_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/avoid_extra_s2idle_wake_attempts.patch"
+  compare_blob "WILD_CLEAR_PAGE_BLOB" "WildKernels \`clear_page_16bytes_align.patch\`" "$WILD_CLEAR_PAGE_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/clear_page_16bytes_align.patch"
+  compare_blob "WILD_F2FS_CONG_BLOB" "WildKernels \`f2fs_reduce_congestion.patch\`" "$WILD_F2FS_CONG_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/f2fs_reduce_congestion.patch"
 fi
 
 if [ "$EVENT_NAME" = "schedule" ]; then
