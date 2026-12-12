@@ -1,0 +1,160 @@
+name: Build OnePlus Ace 6 (ktm) BakaSU + SuSFS Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_commit:
+        description: "LineageOS/android_kernel_oneplus_sm8750 commit SHA (lineage-24.0)"
+        required: false
+        default: "01ee97578159bc9cb2a60f559d20510ce33add6a"
+      localversion:
+        description: "Locked CONFIG_LOCALVERSION to match /vendor_dlkm vermagic"
+        required: false
+        default: "-4k-g01ee97578159"
+      bakasu_ref:
+        description: "BakaSU branch/tag/commit"
+        required: false
+        default: "main"
+      susfs_branch:
+        description: "simonpunk/susfs4ksu branch"
+        required: false
+        default: "gki-android15-6.6"
+      enable_kpm:
+        description: "Enable CONFIG_KPM (off recommended for minimal stealth footprint)"
+        required: false
+        type: boolean
+        default: false
+      publish_release:
+        description: "Create a GitHub Release with build artifacts"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev dwarves \
+            cpio zstd lz4 python3 git curl zip unzip ccache
+          pahole --version
+
+      - name: Cache AOSP Clang toolchain
+        id: cache-clang
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/clang
+          key: aosp-clang-r547379-v1
+
+      - name: Download AOSP Clang (r547379)
+        if: steps.cache-clang.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${{ github.workspace }}/clang"
+          curl -fLSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz" \
+            | tar -xz -C "${{ github.workspace }}/clang"
+          "${{ github.workspace }}/clang/bin/clang" --version
+
+      - name: Clone LineageOS sm8750 kernel (exact commit) & SuSFS
+        env:
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+        run: |
+          mkdir -p kernel_src
+          cd kernel_src
+          git init -q
+          git remote add origin https://github.com/LineageOS/android_kernel_oneplus_sm8750.git
+          git fetch --depth 1 origin "$KERNEL_COMMIT"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
+          cd "${{ github.workspace }}"
+          git clone --depth 1 -b "$SUSFS_BRANCH" https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
+          git -C susfs4ksu log -1 --oneline
+
+      - name: Apply BakaSU + SuSFS patches and configure kernel
+        env:
+          LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+          ENABLE_KPM: ${{ inputs.enable_kpm || 'false' }}
+        run: |
+          chmod +x scripts/apply_susfs.sh
+          bash scripts/apply_susfs.sh \
+            "${{ github.workspace }}/kernel_src" \
+            "${{ github.workspace }}/configs/ktm_6.6.144_base_defconfig" \
+            "${{ github.workspace }}/susfs4ksu"
+
+      - name: Build kernel Image
+        run: |
+          export PATH="${{ github.workspace }}/clang/bin:$PATH"
+          cd "${{ github.workspace }}/kernel_src"
+          MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          make $MAKE_ARGS olddefconfig
+          echo "=== Key KSU/SUSFS/LOCALVERSION config values ==="
+          grep -E "^CONFIG_(LOCALVERSION|KSU|ARM64_4K|MODVERSIONS|LTO|CFI|DEBUG_INFO_BTF)" out/.config || true
+          make -j"$(nproc)" $MAKE_ARGS Image
+
+      - name: Verify built Image vermagic and BakaSU/SuSFS integration
+        env:
+          EXPECTED_VER: 6.6.144${{ inputs.localversion || '-4k-g01ee97578159' }}
+        run: |
+          IMG="${{ github.workspace }}/kernel_src/out/arch/arm64/boot/Image"
+          ls -lh "$IMG"
+          LINUX_VER=$(strings "$IMG" | grep -m1 "^Linux version " || true)
+          echo "Built banner: $LINUX_VER"
+          if ! echo "$LINUX_VER" | grep -qF "Linux version ${EXPECTED_VER} "; then
+            echo "::error::Built kernel version does not match expected '${EXPECTED_VER}'!"
+            exit 1
+          fi
+          echo "Checking BakaSU / SuSFS symbols in vmlinux..."
+          nm "${{ github.workspace }}/kernel_src/out/vmlinux" | grep -E "susfs_add_sus_path|susfs_add_sus_map|ksu_init" | head -n 10
+
+      - name: Package AnyKernel3 zip
+        run: |
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
+          cp "${{ github.workspace }}/anykernel/anykernel.sh" AnyKernel3/anykernel.sh
+          cp "${{ github.workspace }}/kernel_src/out/arch/arm64/boot/Image" AnyKernel3/Image
+          mkdir -p dist
+          DATE_TAG=$(date -u +%Y%m%d-%H%M)
+          ZIP_NAME="AnyKernel3-OnePlusAce6-ktm-6.6.144-BakaSU-SuSFS-${DATE_TAG}.zip"
+          (cd AnyKernel3 && zip -r9 "../dist/${ZIP_NAME}" .)
+          cp "${{ github.workspace }}/kernel_src/out/arch/arm64/boot/Image" dist/Image
+          cp "${{ github.workspace }}/kernel_src/out/.config" dist/kernel.config
+          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
+          echo "DATE_TAG=${DATE_TAG}" >> "$GITHUB_ENV"
+          ls -lh dist/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnePlusAce6-ktm-BakaSU-SuSFS-${{ env.DATE_TAG }}
+          path: dist/
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release != false }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v6.6.144-${{ env.DATE_TAG }}
+          name: "OnePlus Ace 6 (ktm) 6.6.144-4k BakaSU + SuSFS (${{ env.DATE_TAG }})"
+          body: |
+            Built from `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0`, commit `01ee97578159bc9cb2a60f559d20510ce33add6a`)
+            - **Root**: BakaSU (`main`, Built-in, SUSFS Inline Hook)
+            - **Stealth**: SuSFS (`gki-android15-6.6`, full `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `kallsyms` hiding)
+            - **vermagic**: `6.6.144-4k-g01ee97578159` (locked to match existing `/vendor_dlkm`)
+          files: |
+            dist/${{ env.ZIP_NAME }}
+            dist/Image
+            dist/kernel.config
