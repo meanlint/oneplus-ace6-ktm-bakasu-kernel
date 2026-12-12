@@ -68,19 +68,20 @@ jobs:
             | tar -xz -C "${{ github.workspace }}/clang"
           "${{ github.workspace }}/clang/bin/clang" --version
 
-      - name: Clone LineageOS sm8750 kernel (exact commit) & SuSFS
+      - name: Clone LineageOS sm8750 kernel (exact commit), sm8750-modules & SuSFS
         env:
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
         run: |
-          mkdir -p kernel_src
-          cd kernel_src
+          mkdir -p sm8750
+          cd sm8750
           git init -q
           git remote add origin https://github.com/LineageOS/android_kernel_oneplus_sm8750.git
           git fetch --depth 1 origin "$KERNEL_COMMIT"
           git checkout -q FETCH_HEAD
           git log -1 --oneline
           cd "${{ github.workspace }}"
+          git clone --depth 1 -b lineage-24.0 https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules.git sm8750-modules
           git clone --depth 1 -b "$SUSFS_BRANCH" https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
           git -C susfs4ksu log -1 --oneline
 
@@ -92,14 +93,14 @@ jobs:
         run: |
           chmod +x scripts/apply_susfs.sh
           bash scripts/apply_susfs.sh \
-            "${{ github.workspace }}/kernel_src" \
+            "${{ github.workspace }}/sm8750" \
             "${{ github.workspace }}/configs/ktm_6.6.144_base_defconfig" \
             "${{ github.workspace }}/susfs4ksu"
 
       - name: Build kernel Image
         run: |
           export PATH="${{ github.workspace }}/clang/bin:$PATH"
-          cd "${{ github.workspace }}/kernel_src"
+          cd "${{ github.workspace }}/sm8750"
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS olddefconfig
           echo "=== Key KSU/SUSFS/LOCALVERSION config values ==="
@@ -110,7 +111,7 @@ jobs:
         env:
           EXPECTED_VER: 6.6.144${{ inputs.localversion || '-4k-g01ee97578159' }}
         run: |
-          IMG="${{ github.workspace }}/kernel_src/out/arch/arm64/boot/Image"
+          IMG="${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image"
           ls -lh "$IMG"
           LINUX_VER=$(strings "$IMG" | grep -m1 "^Linux version " || true)
           echo "Built banner: $LINUX_VER"
@@ -119,20 +120,20 @@ jobs:
             exit 1
           fi
           echo "Checking BakaSU / SuSFS symbols in vmlinux..."
-          nm "${{ github.workspace }}/kernel_src/out/vmlinux" | grep -E "susfs_add_sus_path|susfs_add_sus_map|ksu_init" | head -n 10
+          nm "${{ github.workspace }}/sm8750/out/vmlinux" | grep -E "susfs_add_sus_path|susfs_add_sus_map|ksu_init" | head -n 10
 
       - name: Package AnyKernel3 zip
         run: |
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp "${{ github.workspace }}/anykernel/anykernel.sh" AnyKernel3/anykernel.sh
-          cp "${{ github.workspace }}/kernel_src/out/arch/arm64/boot/Image" AnyKernel3/Image
+          cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" AnyKernel3/Image
           mkdir -p dist
           DATE_TAG=$(date -u +%Y%m%d-%H%M)
           ZIP_NAME="AnyKernel3-OnePlusAce6-ktm-6.6.144-BakaSU-SuSFS-${DATE_TAG}.zip"
           (cd AnyKernel3 && zip -r9 "../dist/${ZIP_NAME}" .)
-          cp "${{ github.workspace }}/kernel_src/out/arch/arm64/boot/Image" dist/Image
-          cp "${{ github.workspace }}/kernel_src/out/.config" dist/kernel.config
+          cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/Image
+          cp "${{ github.workspace }}/sm8750/out/.config" dist/kernel.config
           echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
           echo "DATE_TAG=${DATE_TAG}" >> "$GITHUB_ENV"
           ls -lh dist/
