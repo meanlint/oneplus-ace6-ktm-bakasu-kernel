@@ -9,6 +9,7 @@ DROIDSPACES_DIR="${5:?}"
 
 LOCALVERSION_STR="${LOCALVERSION_STR:--4k-g01ee97578159}"
 BAKASU_REF="${BAKASU_REF:-main}"
+SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android15-6.6}"
 ENABLE_KPM="${ENABLE_KPM:-false}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_DROIDSPACES="${ENABLE_DROIDSPACES:-true}"
@@ -32,16 +33,29 @@ check_rejects() {
   fi
 }
 
-echo "=== [1/8] Integrating BakaSU (${BAKASU_REF}) ==="
-curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s -- "$BAKASU_REF"
+apply_patch() {
+  local stage="$1"
+  local patch_file="$2"
+  local rc=0
+  if [ ! -f "$patch_file" ]; then
+    echo "!!! Patch file not found for [${stage}]: ${patch_file} !!!"
+    exit 1
+  fi
+  patch -p1 --batch --forward --fuzz=3 < "$patch_file" || rc=$?
+  check_rejects "$stage"
+  if [ "$rc" -ne 0 ]; then
+    echo "!!! Patch failed (exit ${rc}) during [${stage}] without .rej files (e.g. missing target file or malformed patch) !!!"
+    exit "$rc"
+  fi
+}
 
-echo "=== [2/8] Applying SuSFS (gki-android15-6.6) ==="
+echo "=== [1/8] Integrating BakaSU (${BAKASU_REF}) ==="
+curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s -- "$BAKASU_REF"
+
+echo "=== [2/8] Applying SuSFS (${SUSFS_BRANCH}) ==="
 cp -v "$SUSFS_DIR"/kernel_patches/fs/* ./fs/
 cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* ./include/linux/
-cp "$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch" ./50_add_susfs.patch
-patch -p1 --forward --fuzz=3 < ./50_add_susfs.patch || true
-check_rejects "SuSFS"
-rm -f ./50_add_susfs.patch
+apply_patch "SuSFS" "$SUSFS_DIR/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
 
 if [ "$ENABLE_BBG" = "true" ]; then
   echo "=== [3/8] Integrating Baseband Guard (BBG) ==="
@@ -53,16 +67,13 @@ fi
 if [ "$ENABLE_DROIDSPACES" = "true" ]; then
   echo "=== [4/8] Applying Droidspaces SYSVIPC KABI patch (preserves MODVERSIONS CRCs) ==="
   DS_PATCH="$DROIDSPACES_DIR/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
-  patch -p1 --forward --fuzz=3 < "$DS_PATCH" || true
-  check_rejects "Droidspaces SYSVIPC KABI"
+  apply_patch "Droidspaces SYSVIPC KABI" "$DS_PATCH"
 fi
 
 if [ "$ENABLE_NTSYNC" = "true" ]; then
   echo "=== [5/8] Applying NTSync backport (android15-6.6) ==="
-  patch -p1 --forward --fuzz=3 < "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_compat_android15-6.6.patch" || true
-  check_rejects "NTSync compat"
-  patch -p1 --forward --fuzz=3 < "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_base.patch" || true
-  check_rejects "NTSync base"
+  apply_patch "NTSync compat" "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_compat_android15-6.6.patch"
+  apply_patch "NTSync base" "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_base.patch"
 fi
 
 if [ "$ENABLE_NOMOUNT" = "true" ]; then

@@ -50,7 +50,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: "Custom Release tag (leave blank for auto: v6.6.144-<variant>-<timestamp>)"
+        description: "Custom Release tag (leave blank for auto: v<kver>-<variant>-<timestamp>)"
         required: false
         default: ""
       publish_release:
@@ -58,12 +58,49 @@ on:
         required: false
         type: boolean
         default: true
+  schedule:
+    # Weekly on Sunday 20:00 UTC (Monday 04:00 UTC+8); skips build if no upstream changes
+    - cron: "0 20 * * 0"
 
 permissions:
   contents: write
+  issues: write
+
+concurrency:
+  group: kernel-build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check upstream updates
+    runs-on: ubuntu-24.04
+    outputs:
+      should_build: ${{ steps.upstream.outputs.should_build }}
+      has_changes: ${{ steps.upstream.outputs.has_changes }}
+      prev_release_tag: ${{ steps.upstream.outputs.prev_release_tag }}
+      upstream_state_b64: ${{ steps.upstream.outputs.upstream_state_b64 }}
+      changes_md_b64: ${{ steps.upstream.outputs.changes_md_b64 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check upstream component commits
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+        run: |
+          chmod +x scripts/check_upstream.sh
+          bash scripts/check_upstream.sh
+
   build:
+    name: Build kernel
+    needs: check
+    if: ${{ needs.check.outputs.should_build == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -109,6 +146,16 @@ jobs:
           git fetch --depth 1 origin "$KERNEL_COMMIT"
           git checkout -q FETCH_HEAD
           git log -1 --oneline
+          KVER_MAJOR=$(awk -F'=' '/^VERSION[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' Makefile)
+          KVER_PATCH=$(awk -F'=' '/^PATCHLEVEL[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' Makefile)
+          KVER_SUB=$(awk -F'=' '/^SUBLEVEL[[:space:]]*=/{gsub(/[[:space:]]/, "", $2); print $2; exit}' Makefile)
+          if [ -z "$KVER_MAJOR" ] || [ -z "$KVER_PATCH" ] || [ -z "$KVER_SUB" ]; then
+            echo "::error::Failed to parse kernel version from sm8750/Makefile"
+            exit 1
+          fi
+          KERNEL_VER="${KVER_MAJOR}.${KVER_PATCH}.${KVER_SUB}"
+          echo "Detected kernel version: ${KERNEL_VER}"
+          echo "KERNEL_VER=${KERNEL_VER}" >> "$GITHUB_ENV"
           cd "${{ github.workspace }}"
           git clone --depth 1 -b lineage-24.0 https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules.git sm8750-modules
           git clone --depth 1 -b "$SUSFS_BRANCH" https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
@@ -120,12 +167,13 @@ jobs:
         env:
           LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+          SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
           ENABLE_BBG: ${{ inputs.enable_bbg != false && 'true' || 'false' }}
           ENABLE_NOMOUNT: ${{ inputs.enable_nomount != false && 'true' || 'false' }}
           ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
           ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
           ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
-          ENABLE_KPM: ${{ inputs.enable_kpm || 'false' }}
+          ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
         run: |
           chmod +x scripts/apply_susfs.sh
           bash scripts/apply_susfs.sh \
@@ -151,7 +199,7 @@ jobs:
 
       - name: Verify built Image vermagic and feature symbols
         env:
-          EXPECTED_VER: 6.6.144${{ inputs.localversion || '-4k-g01ee97578159' }}
+          EXPECTED_VER: ${{ env.KERNEL_VER }}${{ inputs.localversion || '-4k-g01ee97578159' }}
         run: |
           IMG="${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image"
           VML="${{ github.workspace }}/sm8750/out/vmlinux"
@@ -172,12 +220,15 @@ jobs:
           ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
           ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
           ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
-          ENABLE_KPM: ${{ inputs.enable_kpm || 'false' }}
+          ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
           LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+          UPSTREAM_STATE_B64: ${{ needs.check.outputs.upstream_state_b64 }}
+          CHANGES_MD_B64: ${{ needs.check.outputs.changes_md_b64 }}
+          PREV_RELEASE_TAG: ${{ needs.check.outputs.prev_release_tag }}
         run: |
           if [ "$ENABLE_BBG" = "true" ] && [ "$ENABLE_NOMOUNT" = "true" ] && [ "$ENABLE_NTSYNC" = "true" ] && [ "$ENABLE_DROIDSPACES" = "true" ] && [ "$ENABLE_EXTRA_FS" = "true" ]; then
             VARIANT="Full"
@@ -196,22 +247,26 @@ jobs:
           git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp "${{ github.workspace }}/anykernel/anykernel.sh" AnyKernel3/anykernel.sh
-          sed -i "s/^kernel.string=.*/kernel.string=OnePlus Ace 6 (ktm) 6.6.144-4k ${VARIANT} (BakaSU + SuSFS)/" AnyKernel3/anykernel.sh
+          sed -i "s/^kernel.string=.*/kernel.string=OnePlus Ace 6 (ktm) ${KERNEL_VER}-4k ${VARIANT} (BakaSU + SuSFS)/" AnyKernel3/anykernel.sh
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" AnyKernel3/Image
 
-          mkdir -p dist
+          mkdir -p dist/release
           DATE_TAG=$(date -u +%Y%m%d-%H%M)
-          ZIP_NAME="AnyKernel3-OnePlusAce6-ktm-6.6.144-${VARIANT}-${DATE_TAG}.zip"
-          TAG_NAME="${CUSTOM_TAG:-v6.6.144-${VARIANT_LOWER}-${DATE_TAG}}"
-          (cd AnyKernel3 && zip -r9 "../dist/${ZIP_NAME}" .)
-          cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/Image
-          cp "${{ github.workspace }}/sm8750/out/.config" dist/kernel.config
+          ZIP_NAME="AnyKernel3-OnePlusAce6-ktm-${KERNEL_VER}-${VARIANT}-${DATE_TAG}.zip"
+          TAG_NAME="${CUSTOM_TAG:-v${KERNEL_VER}-${VARIANT_LOWER}-${DATE_TAG}}"
+          (cd AnyKernel3 && zip -r9 "../dist/release/${ZIP_NAME}" .)
+          cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/release/Image
+          cp "${{ github.workspace }}/sm8750/out/.config" dist/release/kernel.config
+
+          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ] && [ -n "$UPSTREAM_STATE_B64" ]; then
+            printf '%s' "$UPSTREAM_STATE_B64" | base64 -d > dist/release/upstream-state.env
+          fi
 
           {
             echo "Built from \`LineageOS/android_kernel_oneplus_sm8750\` (\`lineage-24.0\`, commit \`${KERNEL_COMMIT}\`)"
             echo ""
             echo "- **Variant**: ${VARIANT}"
-            echo "- **vermagic**: \`6.6.144${LOCALVERSION_STR}\` (locked to match existing \`/vendor_dlkm\`)"
+            echo "- **vermagic**: \`${KERNEL_VER}${LOCALVERSION_STR}\` (locked to match existing \`/vendor_dlkm\`)"
             echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook)"
             echo "- **Stealth**: SuSFS (\`${SUSFS_BRANCH}\` @ \`${SUSFS_SHA}\`)"
             [ "$ENABLE_NOMOUNT" = "true" ] && echo "- **Mountless VFS**: NoMount (\`dev\`)"
@@ -222,31 +277,40 @@ jobs:
             [ "$ENABLE_KPM" = "true" ] && echo "- **KPM**: Enabled (\`CONFIG_KPM=y\`)"
           } > dist/release_notes.md
 
+          if [ -n "$CHANGES_MD_B64" ]; then
+            CHANGES_MD=$(printf '%s' "$CHANGES_MD_B64" | base64 -d)
+            if [ -n "$CHANGES_MD" ]; then
+              {
+                echo ""
+                if [ -n "$PREV_RELEASE_TAG" ]; then
+                  echo "### Upstream Changes (since \`${PREV_RELEASE_TAG}\`)"
+                else
+                  echo "### Upstream Changes"
+                fi
+                echo "$CHANGES_MD"
+              } >> dist/release_notes.md
+            fi
+          fi
+
           {
             echo "VARIANT=${VARIANT}"
             echo "ZIP_NAME=${ZIP_NAME}"
             echo "DATE_TAG=${DATE_TAG}"
             echo "TAG_NAME=${TAG_NAME}"
           } >> "$GITHUB_ENV"
-          ls -lh dist/
+          ls -lh dist/release/
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OnePlusAce6-ktm-6.6.144-${{ env.VARIANT }}-${{ env.DATE_TAG }}
-          path: |
-            dist/${{ env.ZIP_NAME }}
-            dist/Image
-            dist/kernel.config
+          name: OnePlusAce6-ktm-${{ env.KERNEL_VER }}-${{ env.VARIANT }}-${{ env.DATE_TAG }}
+          path: dist/release/*
 
       - name: Publish GitHub Release
         if: ${{ inputs.publish_release != false }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG_NAME }}
-          name: "OnePlus Ace 6 (ktm) 6.6.144-4k ${{ env.VARIANT }} (${{ env.DATE_TAG }})"
+          name: "OnePlus Ace 6 (ktm) ${{ env.KERNEL_VER }}-4k ${{ env.VARIANT }} (${{ env.DATE_TAG }})"
           body_path: dist/release_notes.md
-          files: |
-            dist/${{ env.ZIP_NAME }}
-            dist/Image
-            dist/kernel.config
+          files: dist/release/*

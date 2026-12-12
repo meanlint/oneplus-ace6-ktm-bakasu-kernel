@@ -28,6 +28,7 @@
 ├── anykernel/anykernel.sh             # AnyKernel3 刷机脚本（仅替换 boot 内 Image，保留原 dtb 与 header v4）
 ├── configs/ktm_6.6.144_base_defconfig # 从实机 /proc/config.gz 导出的完整基线配置（8770 行）
 ├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、应用 Kconfig 的核心脚本
+├── scripts/check_upstream.sh          # 巡检各上游组件最新 commit、比对上次 Release 状态与监测 LineageOS 更新
 ├── README.md                          # 面向用户的简要说明与刷机指南
 └── KERNEL_GUIDE.md                    # 本工程交接文档
 ```
@@ -85,7 +86,7 @@
 ### 4.4 BakaSU `main` vs `dev` UAPI 版本对应关系
 * `BakaSU` **`main` 分支** → `ksu_uapi_version = 6` → 必须搭配 `main` / Release 管理器 APK（如 `ReSukiSU_v4.2.0-rc3_...`）；
 * `BakaSU` **`dev` 分支** → `ksu_uapi_version = 7` → 如果装了 `com.resukisu.resukisu.dev` 管理器却刷了 `main` 内核，会弹窗“需要更新内核”。
-* 若后续想切到 `dev` 内核：需同步修改 `scripts/apply_susfs.sh` 拉 `dev/kernel/setup.sh` 并把 `bakasu_ref` 设为 `dev`。
+* 若后续想切到 `dev` 内核：触发 Actions 时将 `bakasu_ref` 设为 `dev` 即可（`scripts/apply_susfs.sh` 已按 `${BAKASU_REF}` 动态拉取对应分支的 `kernel/setup.sh`）。
 
 ### 4.5 SuSFS 实机配置经验
 * `sus_path` **必须使用 `--loop`（`add_sus_path_loop`）**，否则 Linux 回收 inode 缓存后标记会丢失，被隐藏路径会重新暴露；
@@ -131,7 +132,7 @@ gh run view <RUN_ID> --log-failed
    uname -r   # 例如 6.6.145-4k-gXXXXXXXXXXXX
    ```
 2. 用新配置覆盖 `configs/ktm_6.6.144_base_defconfig`（或新建并更新 `build.yml` 路径）；
-3. 触发 Actions 时填入新的 `kernel_commit`（完整 40 位 SHA）和 `localversion`（例如 `-4k-gXXXXXXXXXXXX`），同时记得同步修改 `Verify` 步骤里的主版本号（如果 `6.6.144` 升成了 `6.6.145`）。
+3. 触发 Actions 时填入新的 `kernel_commit`（完整 40 位 SHA）和 `localversion`（例如 `-4k-gXXXXXXXXXXXX`），主版本号（如 `6.6.144` → `6.6.145`）会自动从 `sm8750/Makefile` 读取。
 
 ### 5.3 移植到其他机型或新 ROM（如自建 YAAP）的改动清单
 如果想把这套自动化流水线复用到另一台设备或自建 YAAP ROM，只需要改 **4 个地方**：
@@ -143,10 +144,17 @@ gh run view <RUN_ID> --log-failed
 3. **`anykernel/anykernel.sh`**：更新 `device.name*` 与目标设备的 `boot` 分区策略（A/B 槽位、header 版本、是否包含 DTB）。
 4. **验证**：先在目标设备上备份原 `boot` / `init_boot`，用 `fastboot boot` 临时启动测试全部外设驱动正常再正式刷入。
 
+### 5.4 自动定期巡检与上游同步机制
+`.github/workflows/build.yml` 已配置每周一次的定时巡检（`cron: "0 20 * * 0"`，即北京时间每周一 04:00），通过 `scripts/check_upstream.sh` 实现“有实质更新才编译发版”：
+* **精准路径过滤**：仅追踪真正影响内核镜像的上游路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`WildKernels/kernel_patches`（`common/ntsync`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
+* **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化则自动编译发布新 Release 并在 Release Notes 附上各组件 diff 链接；
+* **内核本体仅提醒不盲追**：定时任务同时监测 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`），发现新提交时仅创建/更新一个追踪 Issue 提醒，绝不擅自改动锁定的 `kernel_commit` 与 `vermagic`，避免破坏现有 `/vendor_dlkm` 兼容。
+* 如需调整频率（如改为半月一次 `0 20 1,15 * *`），直接修改 `.github/workflows/build.yml` 的 `schedule.cron` 即可。
+
 ---
 
 ## 6. 后续可扩展方向（Roadmap）
 1. **自动打包同 Commit 配套的 `NoMount` 元模块 ZIP**：在 `build.yml` 中引入 Zig 编译步骤，将内核集成的同一个 `maxsteeel/nomount` commit 编译成配套 `NoMount-<sha>.zip` 直接随内核一起上传到 Release，彻底杜绝内核与元模块版本错位。
-2. **支持 BakaSU `dev`（`uapi = 7`）无缝切换**：在 `scripts/apply_susfs.sh` 中根据 `BAKASU_REF` 动态拉取对应分支的 `setup.sh`。
-3. **动态读取 `KERNELVERSION`**：在 `Verify` 与 `Package` 步骤里自动从 `sm8750/Makefile` 读取 `VERSION.PATCHLEVEL.SUBLEVEL`（代替写死的 `6.6.144`），以后追平上游小版本更新无需改 YAML。
+2. ~~**支持 BakaSU `dev`（`uapi = 7`）无缝切换**~~（已完成）：`scripts/apply_susfs.sh` 已按 `BAKASU_REF` 动态拉取对应分支的 `setup.sh`。
+3. ~~**动态读取 `KERNELVERSION`**~~（已完成）：`build.yml` 已自动从 `sm8750/Makefile` 读取 `VERSION.PATCHLEVEL.SUBLEVEL`。
 4. **实验性分支**：测试 `lz4kd` + 新版 `lib/zstd`（1.5.7）或集成到自建 YAAP（纯 AOSP 无 LineageOS 痕迹）ROM。

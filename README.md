@@ -20,7 +20,7 @@
 ## Release 版本说明
 * **Full 满血版**（`v6.6.144-full-*`）：包含上述全部特性（BakaSU + SuSFS + NoMount + BBG + NTSync + Droidspaces + NTFS3/SquashFS/CAKE）。
 * **Pure 纯净版**（`v6.6.144-20261212-0308`）：仅包含 BakaSU + SuSFS，适合作为最简基线或对照兜底。
-* 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性重新编译。
+* 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性重新编译；工作流同时每周定时巡检各上游组件（仅检测内核相关路径变更），有实质更新时才自动编译并发布新版 `Full` Release。
 
 ## 刷入前必读（安全流程）
 1. **先备份**：刷入前务必备份当前槽位的 `boot_a/b` 和 `init_boot_a/b`。
