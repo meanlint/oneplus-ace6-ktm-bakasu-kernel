@@ -2,6 +2,8 @@
 
 基于 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`，精确锁定 commit `01ee97578159`）自动编译适配 **OnePlus Ace 6（`PLQ110` / `OP6113L1` / `ktm`，骁龙 8 Elite `SM8750`）** 的 `6.6.144-4k` 定制内核，适用于运行 Project Infinity X / LineageOS 24.0（Android 17）的设备。
 
+> 完整的架构说明、踩坑记录、KABI 注意事项、追平 ROM 更新与跨机型移植手册请见 **[KERNEL_GUIDE.md](./KERNEL_GUIDE.md)**。
+
 ## 内置特性一览
 
 | 类别 | 特性 | 说明 |

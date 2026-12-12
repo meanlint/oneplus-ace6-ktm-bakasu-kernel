@@ -1,0 +1,152 @@
+# OnePlus Ace 6 (`ktm`) 定制内核工程文档与迁移交接手册
+
+本文档记录 `meanlint/oneplus-ace6-ktm-bakasu-kernel` 项目的完整技术架构、已验证的实机状态、所有踩坑细节、日常维护流程，以及在另一台设备或移植到其他机型/ROM 时如何快速继续开发。
+
+---
+
+## 1. 项目现状总览
+
+* **GitHub 仓库**：`https://github.com/meanlint/oneplus-ace6-ktm-bakasu-kernel`
+* **目标设备**：OnePlus Ace 6（型号 `PLQ110` / `OP6113L1`，代号 `ktm`，平台 `sun` / 骁龙 8 Elite `SM8750`）
+* **目标系统基准**：Project Infinity X / LineageOS 24.0（Android 17，4K 页大小，A/B 分区，boot header v4）
+* **上游内核源码**：
+  * 主内核：`https://github.com/LineageOS/android_kernel_oneplus_sm8750`
+  * 分支与精确 Commit：`lineage-24.0` @ `01ee97578159bc9cb2a60f559d20510ce33add6a`
+  * 配套模块树：`https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules`（`lineage-24.0`，供内核构建期解析 OPLUS 软链接）
+* **已实机验证通过的 Release**：
+  * **Pure 版**（`v6.6.144-20261212-0308`）：仅 `BakaSU + SuSFS`
+  * **Full 满血版**（`v6.6.144-full-20261212-0404`）：`BakaSU + SuSFS + NoMount + BBG + NTSync + Droidspaces + NTFS3/SquashFS/CAKE`
+    * 实机开机 `dmesg` 验证：`baseband_guard` LSM 初始化成功、`NoMount: Loaded successfully`、`BakaSU Built-in (35308, uapi: 6)` 运行正常、`SuSFS v2.4.0 (GKI)` 生效、`CONFIG_NTSYNC=y` 生效、现有 `/vendor_dlkm` 全部驱动加载正常。
+
+---
+
+## 2. 仓库目录结构与职责
+
+```text
+.
+├── .github/workflows/build.yml        # GitHub Actions 自动化编译、校验、AnyKernel3 打包与 Release 发布
+├── anykernel/anykernel.sh             # AnyKernel3 刷机脚本（仅替换 boot 内 Image，保留原 dtb 与 header v4）
+├── configs/ktm_6.6.144_base_defconfig # 从实机 /proc/config.gz 导出的完整基线配置（8770 行）
+├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、应用 Kconfig 的核心脚本
+├── README.md                          # 面向用户的简要说明与刷机指南
+└── KERNEL_GUIDE.md                    # 本工程交接文档
+```
+
+---
+
+## 3. 核心集成顺序与依赖来源（不可随意调换）
+
+`scripts/apply_susfs.sh` 严格按 `WildKernels` 生产验证过的顺序集成，避免补丁互相冲突或破坏 KABI：
+
+1. **BakaSU**（`https://github.com/Baka-SU/BakaSU`，默认 `main` 分支）
+   * 方式：官方 `kernel/setup.sh` 建立 `drivers/kernelsu` 软链接并修改 `drivers/Makefile`、`drivers/Kconfig`。
+   * Hook 模式：`CONFIG_KSU=y`（Built-in）+ `CONFIG_KSU_SUSFS=y`（SUSFS Inline Hook），关闭 `KSU_TRACEPOINT_HOOK` / `KSU_MANUAL_HOOK` / `KSU_DEBUG` / `KSU_TOOLKIT_SUPPORT`。
+2. **SuSFS**（`https://gitlab.com/simonpunk/susfs4ksu.git`，分支 `gki-android15-6.6`）
+   * 拷贝 `kernel_patches/fs/*` 和 `kernel_patches/include/linux/*`；
+   * 打 `kernel_patches/50_add_susfs_in_gki-android15-6.6.patch`；
+   * 开启全部隐藏项：`SUS_PATH`、`SUS_MOUNT`、`SUS_KSTAT`、`SPOOF_UNAME`、`ENABLE_LOG`、`HIDE_KSU_SUSFS_SYMBOLS`、`SPOOF_CMDLINE_OR_BOOTCONFIG`、`OPEN_REDIRECT`、`SUS_MAP`、`PRIORITY_UID_FILTER`。
+3. **Baseband Guard (BBG)**（`https://github.com/vc-teahouse/Baseband-guard`）
+   * 方式：官方 `setup.sh`；
+   * **必须同时修改两处**：`security/Kconfig` 的 `config LSM` 默认值，以及 `out/.config` 中的 `CONFIG_LSM`（在 `selinux` 后追加 `,baseband_guard`），再启用 `CONFIG_BBG=y`。
+4. **Droidspaces / Linux 原生容器**（`https://github.com/ravindu644/Droidspaces-OSS`）
+   * 先打 **`001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch`**（用 Android 预留 ABI padding 吸收 `SYSVIPC` 结构体成员，保住 `/vendor_dlkm` 导出符号 CRC）；
+   * 仅启用 KABI 安全的容器选项：`PID_NS`、`USER_NS`、`SYSVIPC`、`POSIX_MQUEUE`、`IPC_NS`、`DEVTMPFS`、`BINFMT_MISC`、`MACVLAN`、`IP6_NF_NAT`、`IP_SET` 等。
+5. **NTSync 反向移植**（`https://github.com/WildKernels/kernel_patches`）
+   * 按序打 `common/ntsync/ntsync_compat_android15-6.6.patch` 与 `common/ntsync/ntsync_base.patch`，开启 `CONFIG_NTSYNC=y`。
+6. **NoMount**（`https://github.com/maxsteeel/nomount`，`dev` 分支）
+   * 方式：官方 `kernel/setup.sh dev`（建立 `fs/nomount` 软链接并注入 VFS 钩子），开启 `CONFIG_NOMOUNT=y`。
+7. **零 KABI 影响的附加文件系统/队列**：
+   * `CONFIG_NTFS3_FS=y`、`CONFIG_NTFS3_LZX_XPRESS=y`、`CONFIG_SQUASHFS=y`（含 `XZ`/`ZSTD`）、`CONFIG_NET_SCH_CAKE=y`。
+
+---
+
+## 4. 关键踩坑记录与 KABI 红线（继续开发必读）
+
+### 4.1 为什么必须同级克隆 `sm8750-modules`？
+`LineageOS/android_kernel_oneplus_sm8750` 的 `drivers/base/` 下存在指向 `../../../sm8750-modules/oplus/kernel/touchpanel/...` 的软链接（如 `kernelFwUpdate`、`touchpanel_notify`、`magtransfer`）。
+* 因此主内核目录名必须是 `sm8750/`，且同级必须存在 `sm8750-modules/`，否则 `make olddefconfig` 直接报 `can't open file "drivers/base/kernelFwUpdate/Kconfig"`。
+
+### 4.2 怎么彻底消除 `vermagic` 末尾的 `+` 和 `-dirty`？
+本机 `/vendor_dlkm/lib/modules/*.ko` 开启了 `CONFIG_MODVERSIONS=y`，严格要求内核版本为 `6.6.144-4k-g01ee97578159`。
+在 Linux 6.6 的 `scripts/setlocalversion` 中，即便关了 `CONFIG_LOCALVERSION_AUTO`，只要环境变量 `LOCALVERSION` 未定义且 HEAD 不在带签名的 tag 上，仍然会偷偷追加 `+`！
+**必须同时满足 4 个条件**：
+1. `CONFIG_LOCALVERSION_AUTO` 设为 disabled；
+2. `CONFIG_LOCALVERSION="-4k-g01ee97578159"`；
+3. 打完补丁后 `git add -A && git commit`（保证工作区干净，不出现 `-dirty`）；
+4. 执行 `make` 前显式 **`export LOCALVERSION=""`**（空字符串但已定义，即可禁止追加 `+`）。
+5. 顺手设 `KBUILD_BUILD_USER=build-user`、`KBUILD_BUILD_HOST=build-host`、`KBUILD_BUILD_VERSION=1` 让 banner 与原版一致。
+
+### 4.3 哪些内核选项绝对不能乱开？（会破坏 KABI）
+* **`CONFIG_SYSVIPC=y` 绝不能在没打 Droidspaces KABI 补丁时单独开启**（会改 `task_struct` 导致 6000+ 导出符号 CRC 变化，所有 `/vendor_dlkm` 模块拒绝加载）。
+* **不要开 `CONFIG_BRIDGE_NETFILTER=y`**（会改动 `struct sk_buff` 布局，容易让高通 Wi-Fi/网络驱动模块 CRC 校验失败）。
+* **不要随意大改调度器**（如强行移植 `sched_ext` / HMBIRD 到非配套树）或把 `CONFIG_ARM64_4K_PAGES` 改成 16K 页。
+* **建议保持 `CONFIG_WERROR` 关闭**：原内核用 AOSP Clang 22.0.2（`r596125`），Actions 使用公开可直连下载的 AOSP Clang 20.0.0（`r547379`），关闭 `WERROR` 可避免跨 Clang 版本的非致命告警中断编译。
+
+### 4.4 BakaSU `main` vs `dev` UAPI 版本对应关系
+* `BakaSU` **`main` 分支** → `ksu_uapi_version = 6` → 必须搭配 `main` / Release 管理器 APK（如 `ReSukiSU_v4.2.0-rc3_...`）；
+* `BakaSU` **`dev` 分支** → `ksu_uapi_version = 7` → 如果装了 `com.resukisu.resukisu.dev` 管理器却刷了 `main` 内核，会弹窗“需要更新内核”。
+* 若后续想切到 `dev` 内核：需同步修改 `scripts/apply_susfs.sh` 拉 `dev/kernel/setup.sh` 并把 `bakasu_ref` 设为 `dev`。
+
+### 4.5 SuSFS 实机配置经验
+* `sus_path` **必须使用 `--loop`（`add_sus_path_loop`）**，否则 Linux 回收 inode 缓存后标记会丢失，被隐藏路径会重新暴露；
+* 本机为 `GKI` 变体，`cmdline_or_bootconfig` 伪装目标为 `/proc/bootconfig`（原系统含 `androidboot.verifiedbootstate = "orange"`，需改为 `"green"` 并通过文件路径持久化）。
+
+### 4.6 ZRAM 现状说明
+* 本机 `CONFIG_ZRAM=m`、`CONFIG_ZSMALLOC=m`，实际模块位于 `/system_dlkm/lib/modules/zram.ko`（已支持 `lzo / lzo-rle / lz4 / zstd` 且开启 `ZRAM_MULTI_COMP=y`、`ZRAM_WRITEBACK=y`）。
+* 因为 `zram` 是 `.ko` 模块而非内置在 `Image`，若未来要加 `lz4k` / `lz4kd`，需要改为 `CONFIG_ZRAM=y`（并妥善处理开机加载旧 `zram.ko`）或同时构建并替换 `/system_dlkm/lib/modules/zram.ko`。
+
+---
+
+## 5. 在另一台设备上继续开发的快速上手指南
+
+### 5.1 拉取仓库与命令行触发编译
+```bash
+git clone https://github.com/meanlint/oneplus-ace6-ktm-bakasu-kernel.git
+cd oneplus-ace6-ktm-bakasu-kernel
+
+# 登录 GitHub CLI（如未登录）
+gh auth login
+
+# 1) 触发默认满血版编译
+gh workflow run build.yml
+
+# 2) 触发纯净版编译（仅 BakaSU + SuSFS）
+gh workflow run build.yml \
+  -f enable_bbg=false \
+  -f enable_nomount=false \
+  -f enable_ntsync=false \
+  -f enable_droidspaces=false \
+  -f enable_extra_fs=false
+
+# 3) 查看进度与日志
+gh run list --limit 5
+gh run view <RUN_ID> --log-failed
+```
+
+### 5.2 当 ROM 升级新版本（内核 commit 变化）时如何同步？
+只需 3 步即可追平新 ROM：
+1. 在升级后的手机上导出新的实机配置与 `vermagic`：
+   ```sh
+   su -c 'zcat /proc/config.gz > /sdcard/Download/new_defconfig'
+   uname -r   # 例如 6.6.145-4k-gXXXXXXXXXXXX
+   ```
+2. 用新配置覆盖 `configs/ktm_6.6.144_base_defconfig`（或新建并更新 `build.yml` 路径）；
+3. 触发 Actions 时填入新的 `kernel_commit`（完整 40 位 SHA）和 `localversion`（例如 `-4k-gXXXXXXXXXXXX`），同时记得同步修改 `Verify` 步骤里的主版本号（如果 `6.6.144` 升成了 `6.6.145`）。
+
+### 5.3 移植到其他机型或新 ROM（如自建 YAAP）的改动清单
+如果想把这套自动化流水线复用到另一台设备或自建 YAAP ROM，只需要改 **4 个地方**：
+1. **`configs/`**：换成目标设备的 `/proc/config.gz`（或对应的 `defconfig`）；
+2. **`.github/workflows/build.yml`**：
+   * 替换内核仓库 URL、分支/commit（如无 OPLUS 软链接可去掉 `sm8750-modules` 克隆）；
+   * 修改 `EXPECTED_VER` 的主版本号（如 `6.1.xx` / `6.6.xx` / `6.12.xx`）及对应的 `susfs_branch`（如 `gki-android14-6.1` / `gki-android15-6.6` / `gki-android16-6.12`）；
+   * 按目标内核版本调整 `scripts/apply_susfs.sh` 中的 `ntsync` 与 `Droidspaces` 补丁路径。
+3. **`anykernel/anykernel.sh`**：更新 `device.name*` 与目标设备的 `boot` 分区策略（A/B 槽位、header 版本、是否包含 DTB）。
+4. **验证**：先在目标设备上备份原 `boot` / `init_boot`，用 `fastboot boot` 临时启动测试全部外设驱动正常再正式刷入。
+
+---
+
+## 6. 后续可扩展方向（Roadmap）
+1. **自动打包同 Commit 配套的 `NoMount` 元模块 ZIP**：在 `build.yml` 中引入 Zig 编译步骤，将内核集成的同一个 `maxsteeel/nomount` commit 编译成配套 `NoMount-<sha>.zip` 直接随内核一起上传到 Release，彻底杜绝内核与元模块版本错位。
+2. **支持 BakaSU `dev`（`uapi = 7`）无缝切换**：在 `scripts/apply_susfs.sh` 中根据 `BAKASU_REF` 动态拉取对应分支的 `setup.sh`。
+3. **动态读取 `KERNELVERSION`**：在 `Verify` 与 `Package` 步骤里自动从 `sm8750/Makefile` 读取 `VERSION.PATCHLEVEL.SUBLEVEL`（代替写死的 `6.6.144`），以后追平上游小版本更新无需改 YAML。
+4. **实验性分支**：测试 `lz4kd` + 新版 `lib/zstd`（1.5.7）或集成到自建 YAAP（纯 AOSP 无 LineageOS 痕迹）ROM。
