@@ -50,7 +50,7 @@ on:
         type: boolean
         default: true
       enable_perf_tweaks:
-        description: "Enable audited ARM64/s2idle/F2FS micro-optimizations"
+        description: "Enable audited Oryon/power/RCU_LAZY/KFENCE/F2FS/crypto optimizations"
         required: false
         type: boolean
         default: true
@@ -64,6 +64,11 @@ on:
         required: false
         type: boolean
         default: true
+      enable_thinlto:
+        description: "Experimental: enable CONFIG_LTO_CLANG_THIN (test via fastboot boot first)"
+        required: false
+        type: boolean
+        default: false
       enable_kpm:
         description: "Enable CONFIG_KPM (off recommended for minimal stealth footprint)"
         required: false
@@ -234,6 +239,7 @@ jobs:
           ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
           ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
           ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
+          ENABLE_THINLTO: ${{ inputs.enable_thinlto == true && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           AMNEZIAWG_DIR: ${{ github.workspace }}/amneziawg
           ZSTD_DIR: ${{ github.workspace }}/zstd-1.5.7
@@ -249,6 +255,7 @@ jobs:
       - name: Build kernel Image
         env:
           ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
+          ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 4G
           CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime
@@ -262,14 +269,27 @@ jobs:
           if [ "$ENABLE_STEALTH_HARDENING" = "true" ]; then
             export CONFIG_FAKE_DISABLE="CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_KSU_MULTI_MANAGER_SUPPORT CONFIG_NOMOUNT CONFIG_BBG CONFIG_NTSYNC CONFIG_AMNEZIAWG CONFIG_IP6_NF_NAT CONFIG_USER_NS CONFIG_PID_NS CONFIG_SYSVIPC CONFIG_IPC_NS CONFIG_POSIX_MQUEUE"
           fi
+          EXTRA_KCFLAGS=""
+          if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then
+            if echo 'int x;' | clang --target=aarch64-linux-gnu -mtune=oryon-1 -x c - -c -o /dev/null 2>/dev/null; then
+              EXTRA_KCFLAGS="-mtune=oryon-1"
+              echo "Enabled Qualcomm Oryon pipeline scheduling: KCFLAGS=${EXTRA_KCFLAGS}"
+            else
+              echo "::warning::Clang does not recognize -mtune=oryon-1; falling back to default tuning"
+            fi
+          fi
           mkdir -p "$CCACHE_DIR"
           ccache -z
           cd "${{ github.workspace }}/sm8750"
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS olddefconfig
           echo "=== Key feature config values ==="
-          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|ARM64_4K|MODVERSIONS)" out/.config || true
-          make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" Image
+          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|ARM64_4K|MODVERSIONS|KFENCE_DEFERRABLE|RCU_LAZY|RCU_NOCB_CPU_DEFAULT_ALL|WQ_POWER_EFFICIENT_DEFAULT|CRYPTO_AES_ARM64_CE_CCM|CRYPTO_SHA3_ARM64|LTO_)" out/.config || true
+          if [ -n "$EXTRA_KCFLAGS" ]; then
+            make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" KCFLAGS="$EXTRA_KCFLAGS" Image
+          else
+            make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" Image
+          fi
           echo "=== ccache stats ==="
           ccache -s
 
@@ -325,6 +345,7 @@ jobs:
           ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
           ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
           ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
+          ENABLE_THINLTO: ${{ inputs.enable_thinlto == true && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
@@ -369,7 +390,7 @@ jobs:
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/release/Image
           cp "${{ github.workspace }}/sm8750/out/.config" dist/release/kernel.config
 
-          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ]; then
+          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ] && [ "$ENABLE_THINLTO" = "false" ]; then
             [ -n "$UPSTREAM_STATE_B64" ] && printf '%s' "$UPSTREAM_STATE_B64" | base64 -d > dist/release/upstream-state.env
             [ -f "${{ github.workspace }}/kabi-crcs.txt.gz" ] && cp "${{ github.workspace }}/kabi-crcs.txt.gz" dist/release/kabi-crcs.txt.gz
           fi
@@ -388,8 +409,9 @@ jobs:
             [ "$ENABLE_DROIDSPACES" = "true" ] && echo "- **Containers**: Droidspaces (KABI-safe SYSVIPC + non-root \`USER_NS\` guard + PID/IPC namespaces)"
             [ "$ENABLE_AMNEZIAWG" = "true" ] && echo "- **Obfuscated VPN**: AmneziaWG (\`${AWG_SHA:-built-in}\`, coexists with WireGuard)"
             [ "$ENABLE_ZSTD_157" = "true" ] && echo "- **Compression**: In-tree \`lib/zstd\` upgraded to \`v1.5.7\`"
-            [ "$ENABLE_PERF_TWEAKS" = "true" ] && echo "- **ARM64 / Power / FS**: s2idle wakeup opt + 16B \`clear_page\` align + F2FS 6ms uncongestion"
+            [ "$ENABLE_PERF_TWEAKS" = "true" ] && echo "- **Oryon / Power / FS**: \`-mtune=oryon-1\` + \`RCU_LAZY\` + \`KFENCE_DEFERRABLE\` + \`WQ_POWER_EFFICIENT\` + s2idle/alarmtimer/freezer + 16B \`clear_page\` + F2FS tuning + ARM64 AES-CE-CCM/SHA3"
             [ "$ENABLE_EXTRA_FS" = "true" ] && echo "- **Extra FS & Net**: NTFS3 + SquashFS (XZ/ZSTD) + CAKE qdisc"
+            [ "$ENABLE_THINLTO" = "true" ] && echo "- **LTO**: Experimental \`CONFIG_LTO_CLANG_THIN=y\`"
             [ "$ENABLE_KPM" = "true" ] && echo "- **KPM**: Enabled (\`CONFIG_KPM=y\`)"
           } > dist/release_notes.md
 

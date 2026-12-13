@@ -22,6 +22,7 @@ ENABLE_STEALTH_HARDENING="${ENABLE_STEALTH_HARDENING:-true}"
 ENABLE_PERF_TWEAKS="${ENABLE_PERF_TWEAKS:-true}"
 ENABLE_AMNEZIAWG="${ENABLE_AMNEZIAWG:-true}"
 ENABLE_ZSTD_157="${ENABLE_ZSTD_157:-true}"
+ENABLE_THINLTO="${ENABLE_THINLTO:-false}"
 AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
 ZSTD_DIR="${ZSTD_DIR:-}"
 
@@ -100,10 +101,14 @@ if [ "$ENABLE_NOMOUNT" = "true" ]; then
 fi
 
 if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then
-  echo "=== [8/12] Applying audited ARM64 / s2idle / F2FS micro-optimizations ==="
+  echo "=== [8/12] Applying audited ARM64 / power / s2idle / F2FS micro-optimizations ==="
   apply_patch "Avoid extra s2idle wake attempts" "$KERNEL_PATCHES_DIR/common/avoid_extra_s2idle_wake_attempts.patch"
+  apply_patch "Alarmtimer minimize wakeup time" "$KERNEL_PATCHES_DIR/common/minimise_wakeup_time.patch"
+  apply_patch "PM freezer 1s timeout" "$KERNEL_PATCHES_DIR/common/reduce_freeze_timeout.patch"
   apply_patch "Align clear_page to 16 bytes" "$KERNEL_PATCHES_DIR/common/clear_page_16bytes_align.patch"
   apply_patch "F2FS reduce congestion timeout" "$KERNEL_PATCHES_DIR/common/f2fs_reduce_congestion.patch"
+  apply_patch "F2FS enlarge min_fsync_blocks" "$KERNEL_PATCHES_DIR/common/f2fs_enlarge_min_fsync_blocks.patch"
+  apply_patch "F2FS reduce urgent GC sleep" "$KERNEL_PATCHES_DIR/common/reduce_gc_thread_sleep_time.patch"
 fi
 
 if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
@@ -227,9 +232,25 @@ if [ "$ENABLE_EXTRA_FS" = "true" ]; then
   scripts/config --file out/.config --enable NET_SCH_CAKE
 fi
 
+if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then
+  # Zero-KABI-impact standby power & ARM64 Oryon crypto optimizations
+  scripts/config --file out/.config --enable KFENCE_DEFERRABLE
+  scripts/config --file out/.config --enable RCU_NOCB_CPU_DEFAULT_ALL
+  scripts/config --file out/.config --enable RCU_LAZY
+  scripts/config --file out/.config --disable RCU_LAZY_DEFAULT_OFF
+  scripts/config --file out/.config --enable WQ_POWER_EFFICIENT_DEFAULT
+  scripts/config --file out/.config --enable CRYPTO_AES_ARM64_CE_CCM
+  scripts/config --file out/.config --enable CRYPTO_SHA3_ARM64
+fi
+
 if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
   scripts/config --file out/.config --enable AMNEZIAWG
   scripts/config --file out/.config --disable AMNEZIAWG_DEBUG
+fi
+
+if [ "$ENABLE_THINLTO" = "true" ]; then
+  scripts/config --file out/.config --disable LTO_NONE
+  scripts/config --file out/.config --enable LTO_CLANG_THIN
 fi
 
 if [ "$ENABLE_KPM" = "true" ]; then

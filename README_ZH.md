@@ -17,7 +17,7 @@
 | **PC 游戏模拟** | **NTSync** | Linux 6.14 `/dev/ntsync` 反向移植，给 Winlator / Wine / Box64 提供内核级同步加速 |
 | **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，打入 **`SYSVIPC` KABI 保护补丁**与 **非 Root `USER_NS` 权限隔离补丁** |
 | **抗 DPI 隧道** | **AmneziaWG（内置共存）** | 原生内核态 AmneziaWG（自动隔离符号与 slab/workqueue 名称），与系统自带 WireGuard 共存 |
-| **压缩与底层优化** | **`lib/zstd` 1.5.7 + 休眠/存储微调** | 内核 `lib/zstd` 升级至 `v1.5.7`，叠加 `s2idle` 唤醒优化、16B `clear_page` 对齐与 F2FS 6ms 解拥塞超时 |
+| **压缩与底层优化** | **`lib/zstd` 1.5.7 + Oryon / 功耗 / F2FS 优化** | 内核 `lib/zstd` 升级至 `v1.5.7`，启用 Clang Oryon 管线调度（`-mtune=oryon-1`）、`RCU_LAZY` + `KFENCE_DEFERRABLE` + `WQ_POWER_EFFICIENT_DEFAULT` + ARM64 AES-CE-CCM/SHA3，叠加 `s2idle`/`alarmtimer`/1s 冻结、16B `clear_page` 与 F2FS fsync/GC/拥塞调优 |
 | **文件系统与网络** | **NTFS3 / SquashFS / CAKE** | 原生 OTG 读写 Windows NTFS 硬盘、支持 SquashFS（XZ/ZSTD）与 CAKE 队列算法（同时保留原内核自带的 BBR / WireGuard / eBPF / TPROXY / USB HID） |
 | **驱动与 KABI 门禁** | **锁定 `vermagic` + KABI CRC 校验** | 直接基于实机 `/proc/config.gz`（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），锁定 `6.6.144-4k-g01ee97578159` 并去除 `+`/`-dirty` 后缀，CI 自动比对 `vmlinux` 全量导出符号 CRC，确保 `/vendor_dlkm/*.ko` 兼容 |
 

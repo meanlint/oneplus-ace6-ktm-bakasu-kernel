@@ -147,11 +147,23 @@ assert_sha "WildKernels 0001-Guard-USER_NS-for-non-root-users.patch" "$WILD_USER
 WILD_S2IDLE_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/avoid_extra_s2idle_wake_attempts.patch")
 assert_sha "WildKernels avoid_extra_s2idle_wake_attempts.patch" "$WILD_S2IDLE_BLOB"
 
+WILD_ALARMTIMER_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/minimise_wakeup_time.patch")
+assert_sha "WildKernels minimise_wakeup_time.patch" "$WILD_ALARMTIMER_BLOB"
+
+WILD_FREEZER_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/reduce_freeze_timeout.patch")
+assert_sha "WildKernels reduce_freeze_timeout.patch" "$WILD_FREEZER_BLOB"
+
 WILD_CLEAR_PAGE_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/clear_page_16bytes_align.patch")
 assert_sha "WildKernels clear_page_16bytes_align.patch" "$WILD_CLEAR_PAGE_BLOB"
 
 WILD_F2FS_CONG_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/f2fs_reduce_congestion.patch")
 assert_sha "WildKernels f2fs_reduce_congestion.patch" "$WILD_F2FS_CONG_BLOB"
+
+WILD_F2FS_FSYNC_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/f2fs_enlarge_min_fsync_blocks.patch")
+assert_sha "WildKernels f2fs_enlarge_min_fsync_blocks.patch" "$WILD_F2FS_FSYNC_BLOB"
+
+WILD_F2FS_GC_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/reduce_gc_thread_sleep_time.patch")
+assert_sha "WildKernels reduce_gc_thread_sleep_time.patch" "$WILD_F2FS_GC_BLOB"
 
 cat > "$OUT_STATE_FILE" <<EOF
 KERNEL_COMMIT=${KERNEL_COMMIT}
@@ -167,8 +179,12 @@ WILD_HIDE_ADB_BLOB=${WILD_HIDE_ADB_BLOB}
 WILD_FAKE_CONFIG_BLOB=${WILD_FAKE_CONFIG_BLOB}
 WILD_USERNS_GUARD_BLOB=${WILD_USERNS_GUARD_BLOB}
 WILD_S2IDLE_BLOB=${WILD_S2IDLE_BLOB}
+WILD_ALARMTIMER_BLOB=${WILD_ALARMTIMER_BLOB}
+WILD_FREEZER_BLOB=${WILD_FREEZER_BLOB}
 WILD_CLEAR_PAGE_BLOB=${WILD_CLEAR_PAGE_BLOB}
 WILD_F2FS_CONG_BLOB=${WILD_F2FS_CONG_BLOB}
+WILD_F2FS_FSYNC_BLOB=${WILD_F2FS_FSYNC_BLOB}
+WILD_F2FS_GC_BLOB=${WILD_F2FS_GC_BLOB}
 EOF
 
 echo "--- Current upstream state ---"
@@ -246,8 +262,12 @@ else
   compare_blob "WILD_FAKE_CONFIG_BLOB" "WildKernels \`fake_config.patch\`" "$WILD_FAKE_CONFIG_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/fake_config.patch"
   compare_blob "WILD_USERNS_GUARD_BLOB" "WildKernels \`0001-Guard-USER_NS-for-non-root-users.patch\`" "$WILD_USERNS_GUARD_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/droidspaces/0001-Guard-USER_NS-for-non-root-users.patch"
   compare_blob "WILD_S2IDLE_BLOB" "WildKernels \`avoid_extra_s2idle_wake_attempts.patch\`" "$WILD_S2IDLE_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/avoid_extra_s2idle_wake_attempts.patch"
+  compare_blob "WILD_ALARMTIMER_BLOB" "WildKernels \`minimise_wakeup_time.patch\`" "$WILD_ALARMTIMER_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/minimise_wakeup_time.patch"
+  compare_blob "WILD_FREEZER_BLOB" "WildKernels \`reduce_freeze_timeout.patch\`" "$WILD_FREEZER_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/reduce_freeze_timeout.patch"
   compare_blob "WILD_CLEAR_PAGE_BLOB" "WildKernels \`clear_page_16bytes_align.patch\`" "$WILD_CLEAR_PAGE_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/clear_page_16bytes_align.patch"
   compare_blob "WILD_F2FS_CONG_BLOB" "WildKernels \`f2fs_reduce_congestion.patch\`" "$WILD_F2FS_CONG_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/f2fs_reduce_congestion.patch"
+  compare_blob "WILD_F2FS_FSYNC_BLOB" "WildKernels \`f2fs_enlarge_min_fsync_blocks.patch\`" "$WILD_F2FS_FSYNC_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/f2fs_enlarge_min_fsync_blocks.patch"
+  compare_blob "WILD_F2FS_GC_BLOB" "WildKernels \`reduce_gc_thread_sleep_time.patch\`" "$WILD_F2FS_GC_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/reduce_gc_thread_sleep_time.patch"
 fi
 
 if [ "$EVENT_NAME" = "schedule" ]; then

@@ -64,8 +64,11 @@
    * 按序打 `common/ntsync/ntsync_compat_android15-6.6.patch` 与 `common/ntsync/ntsync_base.patch`，开启 `CONFIG_NTSYNC=y`。
 7. **NoMount**（`https://github.com/maxsteeel/nomount`，`dev` 分支）
    * 方式：官方 `kernel/setup.sh dev`（建立 `fs/nomount` 软链接并注入 VFS 钩子），开启 `CONFIG_NOMOUNT=y`。
-8. **经审计的 ARM64 / 休眠 / F2FS 微优化**（`WildKernels/kernel_patches`）：
-   * `avoid_extra_s2idle_wake_attempts.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`（均零结构体/KABI 改动；已审计并排除含非法内核 NEON 的 `optimise_memcmp.patch` 与倒退的 `int_sqrt.patch`）。
+8. **经审计的 Oryon / 功耗 / F2FS / 硬件加密微优化**（`WildKernels/kernel_patches` + Kconfig + Clang 20）：
+   * 补丁：`avoid_extra_s2idle_wake_attempts.patch`、`minimise_wakeup_time.patch`、`reduce_freeze_timeout.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`、`f2fs_enlarge_min_fsync_blocks.patch`、`reduce_gc_thread_sleep_time.patch`；
+   * Kconfig：`KFENCE_DEFERRABLE`、`RCU_NOCB_CPU_DEFAULT_ALL` + `RCU_LAZY`（关闭 `RCU_LAZY_DEFAULT_OFF`）、`WQ_POWER_EFFICIENT_DEFAULT`、`CRYPTO_AES_ARM64_CE_CCM`、`CRYPTO_SHA3_ARM64`；
+   * 编译调优：`KCFLAGS="-mtune=oryon-1"`（仅启用 Clang 20 Oryon 指令调度模型，不改 ISA 约束）；另提供实验开关 `enable_thinlto`（默认关闭）。
+   * 已审计排除：破坏 `tcp_sock` KABI 的 `CONFIG_MPTCP`、Linux 6.6 / SuSFS v2.4.0 / BBG 上游已自带或过时的 `gki_ptrace` / `susfs_dentry_checks` / `bbg_fix_get_link`，以及含非法内核 NEON 的 `optimise_memcmp.patch`、`int_sqrt.patch`、`file_struct_8bytes_align.patch`、`add_timeout_wakelocks_globally.patch`。
 9. **AmneziaWG 原生内置**（`https://github.com/amnezia-vpn/amneziawg-linux-kernel-module`）：
    * 由 `scripts/integrate_amneziawg.sh` 将内部 `wg_*` 符号、`allowedips_node`/`ratelimiter_entry` slab 名与 workqueue 名隔离为 `awg_*`，与 `CONFIG_WIREGUARD=y` 共存不冲突，开启 `CONFIG_AMNEZIAWG=y`。
 10. **`lib/zstd` 1.5.7 升级**（`https://github.com/facebook/zstd` `v1.5.7`）：
@@ -164,7 +167,7 @@ gh run view <RUN_ID> --log-failed
 
 ### 5.4 自动定期巡检与上游同步机制
 `.github/workflows/build.yml` 已配置每周一次的定时巡检（`cron: "0 20 * * 0"`，即北京时间每周一 04:00），通过 `scripts/check_upstream.sh` 实现“有实质更新才编译发版”：
-* **精准路径过滤**：仅追踪真正影响内核镜像的上游路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 7 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
+* **精准路径过滤**：仅追踪真正影响内核镜像的上游路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
 * **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化则自动编译发布新 Release 并在 Release Notes 附上各组件 diff 链接；
 * **内核本体仅提醒不盲追**：定时任务同时监测 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`），发现新提交时仅创建/更新一个追踪 Issue 提醒，绝不擅自改动锁定的 `kernel_commit` 与 `vermagic`，避免破坏现有 `/vendor_dlkm` 兼容。
 * **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
