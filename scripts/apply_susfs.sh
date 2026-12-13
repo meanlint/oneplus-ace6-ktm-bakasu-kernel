@@ -22,7 +22,6 @@ ENABLE_STEALTH_HARDENING="${ENABLE_STEALTH_HARDENING:-true}"
 ENABLE_PERF_TWEAKS="${ENABLE_PERF_TWEAKS:-true}"
 ENABLE_AMNEZIAWG="${ENABLE_AMNEZIAWG:-true}"
 ENABLE_ZSTD_157="${ENABLE_ZSTD_157:-true}"
-ENABLE_THINLTO="${ENABLE_THINLTO:-false}"
 AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
 ZSTD_DIR="${ZSTD_DIR:-}"
 
@@ -246,11 +245,6 @@ fi
 if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
   scripts/config --file out/.config --enable AMNEZIAWG
   scripts/config --file out/.config --disable AMNEZIAWG_DEBUG
-fi
-
-if [ "$ENABLE_THINLTO" = "true" ]; then
-  scripts/config --file out/.config --disable LTO_NONE
-  scripts/config --file out/.config --enable LTO_CLANG_THIN
 fi
 
 if [ "$ENABLE_KPM" = "true" ]; then

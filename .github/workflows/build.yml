@@ -64,11 +64,6 @@ on:
         required: false
         type: boolean
         default: true
-      enable_thinlto:
-        description: "Experimental: enable CONFIG_LTO_CLANG_THIN (test via fastboot boot first)"
-        required: false
-        type: boolean
-        default: false
       enable_kpm:
         description: "Enable CONFIG_KPM (off recommended for minimal stealth footprint)"
         required: false
@@ -239,7 +234,6 @@ jobs:
           ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
           ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
           ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
-          ENABLE_THINLTO: ${{ inputs.enable_thinlto == true && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           AMNEZIAWG_DIR: ${{ github.workspace }}/amneziawg
           ZSTD_DIR: ${{ github.workspace }}/zstd-1.5.7
@@ -345,7 +339,6 @@ jobs:
           ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
           ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
           ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
-          ENABLE_THINLTO: ${{ inputs.enable_thinlto == true && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
@@ -390,7 +383,7 @@ jobs:
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" dist/release/Image
           cp "${{ github.workspace }}/sm8750/out/.config" dist/release/kernel.config
 
-          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ] && [ "$ENABLE_THINLTO" = "false" ]; then
+          if [ "$VARIANT" = "Full" ] && [ "$BAKASU_REF" = "main" ] && [ "$SUSFS_BRANCH" = "gki-android15-6.6" ] && [ "$ENABLE_KPM" = "false" ]; then
             [ -n "$UPSTREAM_STATE_B64" ] && printf '%s' "$UPSTREAM_STATE_B64" | base64 -d > dist/release/upstream-state.env
             [ -f "${{ github.workspace }}/kabi-crcs.txt.gz" ] && cp "${{ github.workspace }}/kabi-crcs.txt.gz" dist/release/kabi-crcs.txt.gz
           fi
@@ -411,7 +404,6 @@ jobs:
             [ "$ENABLE_ZSTD_157" = "true" ] && echo "- **Compression**: In-tree \`lib/zstd\` upgraded to \`v1.5.7\`"
             [ "$ENABLE_PERF_TWEAKS" = "true" ] && echo "- **Oryon / Power / FS**: \`-mtune=oryon-1\` + \`RCU_LAZY\` + \`KFENCE_DEFERRABLE\` + \`WQ_POWER_EFFICIENT\` + s2idle/alarmtimer/freezer + 16B \`clear_page\` + F2FS tuning + ARM64 AES-CE-CCM/SHA3"
             [ "$ENABLE_EXTRA_FS" = "true" ] && echo "- **Extra FS & Net**: NTFS3 + SquashFS (XZ/ZSTD) + CAKE qdisc"
-            [ "$ENABLE_THINLTO" = "true" ] && echo "- **LTO**: Experimental \`CONFIG_LTO_CLANG_THIN=y\`"
             [ "$ENABLE_KPM" = "true" ] && echo "- **KPM**: Enabled (\`CONFIG_KPM=y\`)"
           } > dist/release_notes.md
 

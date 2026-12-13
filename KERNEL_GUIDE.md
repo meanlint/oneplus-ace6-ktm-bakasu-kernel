@@ -67,7 +67,7 @@
 8. **经审计的 Oryon / 功耗 / F2FS / 硬件加密微优化**（`WildKernels/kernel_patches` + Kconfig + Clang 20）：
    * 补丁：`avoid_extra_s2idle_wake_attempts.patch`、`minimise_wakeup_time.patch`、`reduce_freeze_timeout.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`、`f2fs_enlarge_min_fsync_blocks.patch`、`reduce_gc_thread_sleep_time.patch`；
    * Kconfig：`KFENCE_DEFERRABLE`、`RCU_NOCB_CPU_DEFAULT_ALL` + `RCU_LAZY`（关闭 `RCU_LAZY_DEFAULT_OFF`）、`WQ_POWER_EFFICIENT_DEFAULT`、`CRYPTO_AES_ARM64_CE_CCM`、`CRYPTO_SHA3_ARM64`；
-   * 编译调优：`KCFLAGS="-mtune=oryon-1"`（仅启用 Clang 20 Oryon 指令调度模型，不改 ISA 约束）；另提供实验开关 `enable_thinlto`（默认关闭）。
+   * 编译调优：`KCFLAGS="-mtune=oryon-1"`（仅启用 Clang 20 Oryon 指令调度模型，不改 ISA 约束）。
    * 已审计排除：破坏 `tcp_sock` KABI 的 `CONFIG_MPTCP`、Linux 6.6 / SuSFS v2.4.0 / BBG 上游已自带或过时的 `gki_ptrace` / `susfs_dentry_checks` / `bbg_fix_get_link`，以及含非法内核 NEON 的 `optimise_memcmp.patch`、`int_sqrt.patch`、`file_struct_8bytes_align.patch`、`add_timeout_wakelocks_globally.patch`。
 9. **AmneziaWG 原生内置**（`https://github.com/amnezia-vpn/amneziawg-linux-kernel-module`）：
    * 由 `scripts/integrate_amneziawg.sh` 将内部 `wg_*` 符号、`allowedips_node`/`ratelimiter_entry` slab 名与 workqueue 名隔离为 `awg_*`，与 `CONFIG_WIREGUARD=y` 共存不冲突，开启 `CONFIG_AMNEZIAWG=y`。
