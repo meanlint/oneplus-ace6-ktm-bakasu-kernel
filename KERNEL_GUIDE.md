@@ -74,8 +74,8 @@
    * 由 `scripts/integrate_amneziawg.sh` 将内部 `wg_*` 符号、`allowedips_node`/`ratelimiter_entry` slab 名与 workqueue 名隔离为 `awg_*`，与 `CONFIG_WIREGUARD=y` 共存不冲突，开启 `CONFIG_AMNEZIAWG=y`。
 10. **`lib/zstd` 1.5.7 升级**（`https://github.com/facebook/zstd` `v1.5.7`）：
     * 通过官方 `contrib/linux-kernel` importer (`make import`) 将内核 `lib/zstd` 从 1.5.2 升级到 1.5.7（本机 `CRYPTO_ZSTD`/`F2FS_FS_ZSTD`/`SQUASHFS_ZSTD` 全内置）。
-11. **KMI 安全版 Google BBRv3（默认 `bbr3`）**（`Bouteillepleine/kernel_patches/common/bbrv3`）：
-    * 打入 `0001-net-tcp-backport-BBRv3-to-android15-6.6.patch` 与 `0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch`（`tcp_sock` 仅复用 `unused:5` 中的 3 bit、`tcp_skb_cb` 复用原 16B 时间戳 union、`struct bbr3 *` 置于 `icsk_ca_priv[0]` 并绑定 `owner` 杜绝 `sk_clone_lock` 双重释放），开启 `CONFIG_TCP_CONG_BBR3=y` + `CONFIG_DEFAULT_BBR3=y`。
+11. **KMI 安全版 Google BBRv3 + FQ（默认 `bbr3` + `fq`）**（`Bouteillepleine/kernel_patches/common/bbrv3`）：
+    * 打入 `0001-net-tcp-backport-BBRv3-to-android15-6.6.patch` 与 `0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch`（`tcp_sock` 仅复用 `unused:5` 中的 3 bit、`tcp_skb_cb` 复用原 16B 时间戳 union、`struct bbr3 *` 置于 `icsk_ca_priv[0]` 并绑定 `owner` 杜绝 `sk_clone_lock` 双重释放），开启 `CONFIG_TCP_CONG_BBR3=y` + `CONFIG_DEFAULT_BBR3=y` 以及 `CONFIG_NET_SCH_DEFAULT=y` + `CONFIG_DEFAULT_FQ=y`（`CONFIG_DEFAULT_NET_SCH="fq"`），双清重装 ROM 刷核后开箱即用。
 12. **ADIOS 自适应块层 I/O 调度器**（`Bouteillepleine/kernel_patches/experimental/adios_ioscheduler_6.6.patch`）：
     * 零头文件/零 KABI 改动，开启 `CONFIG_MQ_IOSCHED_ADIOS=y` + `CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y`（运行时可通过 `/sys/block/<dev>/queue/scheduler` 随时切换）。
 13. **KMI 安全版 BORE 5.9.6 CPU 调度器（EEVDF）**（`Bouteillepleine/kernel_patches/experimental/bore_6.6.patch`）：

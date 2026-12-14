@@ -351,7 +351,7 @@ jobs:
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS olddefconfig
           echo "=== Key feature config values ==="
-          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|NET_SCH_FQ_PIE|IP_NF_TARGET_TTL|IP6_NF_TARGET_HL|TLS=|TCP_CONG_BBR|DEFAULT_BBR|DEFAULT_TCP_CONG|MQ_IOSCHED_ADIOS|MQ_IOSCHED_DEFAULT_ADIOS|SCHED_BORE|ARM64_4K|MODVERSIONS|KFENCE_DEFERRABLE|RCU_LAZY|RCU_NOCB_CPU_DEFAULT_ALL|WQ_POWER_EFFICIENT_DEFAULT|CRYPTO_AES_ARM64_CE_CCM|CRYPTO_SHA3_ARM64|LTO_)" out/.config || true
+          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|NET_SCH_FQ_PIE|NET_SCH_DEFAULT|DEFAULT_FQ=|DEFAULT_NET_SCH|IP_NF_TARGET_TTL|IP6_NF_TARGET_HL|TLS=|TCP_CONG_BBR|DEFAULT_BBR|DEFAULT_TCP_CONG|MQ_IOSCHED_ADIOS|MQ_IOSCHED_DEFAULT_ADIOS|SCHED_BORE|ARM64_4K|MODVERSIONS|KFENCE_DEFERRABLE|RCU_LAZY|RCU_NOCB_CPU_DEFAULT_ALL|WQ_POWER_EFFICIENT_DEFAULT|CRYPTO_AES_ARM64_CE_CCM|CRYPTO_SHA3_ARM64|LTO_)" out/.config || true
           if ! grep -qE '^CONFIG_LSM=".*selinux.*"' out/.config; then
             echo "::error::CONFIG_LSM is missing selinux!"
             exit 1
@@ -362,6 +362,10 @@ jobs:
           fi
           if [ "$ENABLE_BBR3" = "true" ] && ! grep -q '^CONFIG_DEFAULT_TCP_CONG="bbr3"$' out/.config; then
             echo "::error::CONFIG_DEFAULT_TCP_CONG is not bbr3!"
+            exit 1
+          fi
+          if [ "$ENABLE_BBR3" = "true" ] && ! grep -q '^CONFIG_DEFAULT_NET_SCH="fq"$' out/.config; then
+            echo "::error::CONFIG_DEFAULT_NET_SCH is not fq!"
             exit 1
           fi
           if [ "$ENABLE_ADIOS" = "true" ] && ! grep -q '^CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y$' out/.config; then
@@ -546,7 +550,7 @@ jobs:
             [ "$ENABLE_DROIDSPACES" = "true" ] && echo "- **Containers**: Droidspaces (KABI-safe SYSVIPC + non-root \`USER_NS\` guard + PID/IPC namespaces)"
             [ "$ENABLE_AMNEZIAWG" = "true" ] && echo "- **Obfuscated VPN**: AmneziaWG (\`${AWG_SHA:-built-in}\`, coexists with WireGuard)"
             [ "$ENABLE_ZSTD_157" = "true" ] && echo "- **Compression**: In-tree \`lib/zstd\` upgraded to \`v1.5.7\`"
-            [ "$ENABLE_BBR3" = "true" ] && echo "- **TCP Congestion Control**: Google **BBRv3** (default \`bbr3\`, KMI-safe + per-socket ctx hardening, coexists with \`bbr\`/\`cubic\`)"
+            [ "$ENABLE_BBR3" = "true" ] && echo "- **TCP Congestion Control**: Google **BBRv3** + **FQ** qdisc (default \`bbr3\` + \`fq\`, KMI-safe + per-socket ctx hardening, coexists with \`bbr\`/\`cubic\`)"
             [ "$ENABLE_ADIOS" = "true" ] && echo "- **I/O Scheduler**: **ADIOS** adaptive deadline elevator (default for blk-mq, runtime switchable)"
             [ "$ENABLE_BORE" = "true" ] && echo "- **CPU Scheduler**: **BORE 5.9.6** on EEVDF (KMI-safe via \`ANDROID_KABI_USE\`, toggleable via \`/proc/sys/kernel/sched_bore\`)"
             [ "$ENABLE_PERF_TWEAKS" = "true" ] && echo "- **Oryon / MLGO / Power / FS**: \`-mtune=oryon-1\` (MLGO=\`${MLGO_ACTIVE:-false}\`) + \`RCU_LAZY\` + \`KFENCE_DEFERRABLE\` + \`WQ_POWER_EFFICIENT\` + s2idle/alarmtimer/freezer + 16B \`clear_page\` + F2FS tuning + ARM64 AES-CE-CCM/SHA3"

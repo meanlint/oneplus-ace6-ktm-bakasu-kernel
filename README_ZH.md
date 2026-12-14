@@ -18,7 +18,7 @@
 | **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，打入 **`SYSVIPC` KABI 保护补丁**与 **非 Root `USER_NS` 权限隔离补丁** |
 | **抗 DPI 隧道** | **AmneziaWG（内置共存）** | 原生内核态 AmneziaWG（自动隔离符号与 slab/workqueue 名称），与系统自带 WireGuard 共存 |
 | **调度器与底层优化** | **BORE 5.9.6 + ADIOS + MLGO + Oryon + `zstd` 1.5.7** | KMI 安全版 **BORE 5.9.6**（EEVDF 突发交互优先，可通过 `/proc/sys/kernel/sched_bore` 热开关）、**ADIOS** 自适应块层 I/O 调度器（默认生效，可运行时热切回 `mq-deadline`）、Clang 20 **MLGO** 机器学习寄存器分配 + `-mtune=oryon-1`、`lib/zstd` 升级至 `v1.5.7`，以及 `RCU_LAZY` / `KFENCE_DEFERRABLE` / `WQ_POWER_EFFICIENT` / ARM64 AES-CE-CCM & SHA3 / `s2idle` / F2FS 调优 |
-| **文件系统与网络** | **BBRv3（默认） / NTFS3 / SquashFS / CAKE / FQ_PIE / kTLS / TTL** | KMI 安全版 Google **BBRv3**（设为默认 `bbr3`，含 per-socket 上下文防 UAF 加固，与 `bbr`/`cubic` 共存）、原生 OTG 读写 NTFS、SquashFS（XZ/ZSTD）、CAKE & FQ_PIE 队列算法、TTL/HL 改写与内核态 kTLS（保留原内核 WireGuard / eBPF / TPROXY / USB HID） |
+| **文件系统与网络** | **BBRv3 + FQ（默认） / NTFS3 / SquashFS / CAKE / FQ_PIE / kTLS / TTL** | KMI 安全版 Google **BBRv3** 与 `fq` 队列（编译默认 `bbr3` + `fq`，含 per-socket 上下文防 UAF 加固，与 `bbr`/`cubic` 共存）、原生 OTG 读写 NTFS、SquashFS（XZ/ZSTD）、CAKE & FQ_PIE 队列算法、TTL/HL 改写与内核态 kTLS（保留原内核 WireGuard / eBPF / TPROXY / USB HID） |
 | **驱动与 KABI 门禁** | **上游动态 Defconfig + 规范 GKI `vermagic` + KABI CRC 校验** | 直接从上游 `gki_defconfig` + `vendor/sun_perf.config` + `vendor/oplus/sun_perf.config` 实时合成基线配置（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），采用标准 Android 15 GKI KMI 版本命名（`6.6.164-android15-8-g<12位commit>`，无 `-4k`/`+`/`-dirty` 后缀），CI 自动比对 `vmlinux` 全量导出符号 CRC，确保 `/vendor_dlkm/*.ko` 兼容 |
 
 ## Release 版本说明

@@ -469,6 +469,14 @@ if [ "$ENABLE_BBR3" = "true" ]; then
   scripts/config --file out/.config --disable DEFAULT_RENO
   scripts/config --file out/.config --enable DEFAULT_BBR3
   scripts/config --file out/.config --set-str DEFAULT_TCP_CONG "bbr3"
+  # Default queuing discipline to Fair Queue (fq) for optimal BBRv3 pacing out-of-the-box
+  scripts/config --file out/.config --enable NET_SCH_FQ
+  scripts/config --file out/.config --enable NET_SCH_DEFAULT
+  scripts/config --file out/.config --disable DEFAULT_PFIFO_FAST
+  scripts/config --file out/.config --disable DEFAULT_FQ_CODEL
+  scripts/config --file out/.config --disable DEFAULT_FQ_PIE
+  scripts/config --file out/.config --enable DEFAULT_FQ
+  scripts/config --file out/.config --set-str DEFAULT_NET_SCH "fq"
 fi
 
 if [ "$ENABLE_ADIOS" = "true" ]; then
