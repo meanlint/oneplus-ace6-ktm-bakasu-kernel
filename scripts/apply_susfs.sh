@@ -29,6 +29,7 @@ ENABLE_BBR3="${ENABLE_BBR3:-true}"
 ENABLE_ADIOS="${ENABLE_ADIOS:-true}"
 ENABLE_BORE="${ENABLE_BORE:-true}"
 ENABLE_AUTOFDO="${ENABLE_AUTOFDO:-true}"
+ENABLE_THINLTO="${ENABLE_THINLTO:-true}"
 AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
 ZSTD_DIR="${ZSTD_DIR:-}"
 BOUTEILLE_PATCHES_DIR="${BOUTEILLE_PATCHES_DIR:-}"
@@ -370,11 +371,19 @@ fi
 scripts/config --file out/.config --disable LOCALVERSION_AUTO
 scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_STR"
 
-# Avoid spurious compiler warning failures across Clang revisions & enforce stock non-LTO
+# Avoid spurious compiler warning failures across Clang revisions & configure LTO mode
 scripts/config --file out/.config --disable WERROR
-scripts/config --file out/.config --enable LTO_NONE
-scripts/config --file out/.config --disable LTO_CLANG_THIN
-scripts/config --file out/.config --disable LTO_CLANG_FULL
+if [ "$ENABLE_THINLTO" = "true" ]; then
+  scripts/config --file out/.config --disable LTO_NONE
+  scripts/config --file out/.config --disable LTO_CLANG_FULL
+  scripts/config --file out/.config --enable LTO_CLANG_THIN
+  # Keep all exported KMI symbols intact for external /vendor_dlkm/*.ko modules
+  scripts/config --file out/.config --disable TRIM_UNUSED_KSYMS
+else
+  scripts/config --file out/.config --enable LTO_NONE
+  scripts/config --file out/.config --disable LTO_CLANG_THIN
+  scripts/config --file out/.config --disable LTO_CLANG_FULL
+fi
 
 # Ensure core dependencies
 scripts/config --file out/.config --enable ARM64_4K_PAGES
