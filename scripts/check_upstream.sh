@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KERNEL_COMMIT="${KERNEL_COMMIT:-2d6daf0b052473a3967e57b2ac3de170656fefe9}"
+KERNEL_COMMIT_INPUT="${KERNEL_COMMIT:-}"
+KERNEL_BRANCH="${KERNEL_BRANCH:-lineage-24.0}"
 BAKASU_REF="${BAKASU_REF:-main}"
 SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android15-6.6}"
 NOMOUNT_BRANCH="${NOMOUNT_BRANCH:-dev}"
@@ -105,7 +106,14 @@ sys.exit(1)
 PYEOF
 }
 
-echo "=== Resolving upstream component commits ==="
+echo "=== Resolving upstream kernel and component commits ==="
+if [ -z "$KERNEL_COMMIT_INPUT" ] || [ "$KERNEL_COMMIT_INPUT" = "auto" ] || [ "$KERNEL_COMMIT_INPUT" = "latest" ]; then
+  KERNEL_COMMIT=$(git_ref_sha "https://github.com/LineageOS/android_kernel_oneplus_sm8750.git" "refs/heads/${KERNEL_BRANCH}")
+else
+  KERNEL_COMMIT="$KERNEL_COMMIT_INPUT"
+fi
+assert_sha "LineageOS sm8750 (${KERNEL_BRANCH})" "$KERNEL_COMMIT"
+
 BAKASU_KERNEL_SHA=$(github_path_sha "Baka-SU/BakaSU" "kernel" "$BAKASU_REF")
 assert_sha "BakaSU (kernel/)" "$BAKASU_KERNEL_SHA"
 
@@ -282,56 +290,13 @@ if [ -s "$OUT_CHANGES_FILE" ]; then
   cat "$OUT_CHANGES_FILE"
 fi
 
-# On scheduled runs, also check if LineageOS kernel tree has new commits (notify via Issue only, never auto-bump base commit)
-if [ "$EVENT_NAME" = "schedule" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && command -v gh >/dev/null 2>&1; then
-  {
-    UPSTREAM_KERNEL_SHA=$(git_ref_sha "https://github.com/LineageOS/android_kernel_oneplus_sm8750.git" "refs/heads/lineage-24.0")
-    if [ "$UPSTREAM_KERNEL_SHA" != "$KERNEL_COMMIT" ]; then
-      echo "=== LineageOS sm8750 has newer commit: ${UPSTREAM_KERNEL_SHA} (pinned: ${KERNEL_COMMIT}) ==="
-      ISSUE_TITLE="[Upstream] LineageOS sm8750 (lineage-24.0) 内核源码有新提交"
-      ISSUE_BODY=$(cat <<EOF
-检测到上游 \`LineageOS/android_kernel_oneplus_sm8750\`（\`lineage-24.0\`）已有新提交，为避免破坏当前手机 \`/vendor_dlkm\` 的 \`vermagic\` 与 KABI 兼容，**自动编译不会擅自切换内核基线**。
-
-- **当前锁定基线**：\`${KERNEL_COMMIT}\`
-- **上游最新提交**：\`${UPSTREAM_KERNEL_SHA}\`
-- **变更对比**：https://github.com/LineageOS/android_kernel_oneplus_sm8750/compare/${KERNEL_COMMIT:0:12}...${UPSTREAM_KERNEL_SHA:0:12}
-
-### 手机升级对应 ROM 后的同步步骤
-1. 在新 ROM 上导出配置与版本：
-   \`\`\`sh
-   su -c 'zcat /proc/config.gz > /sdcard/Download/new_defconfig'
-   uname -r
-   \`\`\`
-2. 更新 \`configs/ktm_6.6.144_base_defconfig\`（如有需要）；
-3. 更新 \`.github/workflows/build.yml\` 中的默认 \`kernel_commit\`（\`localversion\` 留空将自动生成规范 GKI 版本串 \`-android15-8-g<12位commit>\`，如需兼容旧 ROM 可手动覆盖）。
-EOF
-)
-      EXISTING_JSON=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${ISSUE_TITLE}\"" --json number,title,body --limit 5)
-      EXISTING_NUM=$(printf '%s' "$EXISTING_JSON" | python3 -c "import sys, json; title=sys.argv[1]; items=[x for x in json.load(sys.stdin) if x['title']==title]; print(items[0]['number'] if items else '')" "$ISSUE_TITLE")
-      EXISTING_BODY=$(printf '%s' "$EXISTING_JSON" | python3 -c "import sys, json; title=sys.argv[1]; items=[x for x in json.load(sys.stdin) if x['title']==title]; print(items[0]['body'] if items else '')" "$ISSUE_TITLE")
-      if [ -n "$EXISTING_NUM" ]; then
-        if ! printf '%s' "$EXISTING_BODY" | grep -qF "$UPSTREAM_KERNEL_SHA"; then
-          gh issue edit "$EXISTING_NUM" --repo "$GITHUB_REPOSITORY" --body "$ISSUE_BODY"
-          echo "Updated tracking issue #${EXISTING_NUM}"
-        else
-          echo "Tracking issue #${EXISTING_NUM} already up-to-date for ${UPSTREAM_KERNEL_SHA}"
-        fi
-      else
-        gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
-        echo "Created LineageOS upstream tracking issue"
-      fi
-    else
-      echo "=== LineageOS sm8750 is still at pinned commit ${KERNEL_COMMIT} ==="
-    fi
-  } || echo "::warning::Failed to check or update LineageOS upstream tracking issue (non-fatal)"
-fi
-
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   STATE_B64=$(base64 -w0 "$OUT_STATE_FILE")
   CHANGES_B64=$(base64 -w0 "$OUT_CHANGES_FILE")
   {
     echo "should_build=${SHOULD_BUILD}"
     echo "has_changes=${HAS_CHANGES}"
+    echo "resolved_kernel_commit=${KERNEL_COMMIT}"
     echo "prev_release_tag=${PREV_RELEASE_TAG}"
     echo "upstream_state_b64=${STATE_B64}"
     echo "changes_md_b64=${CHANGES_B64}"

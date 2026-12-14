@@ -145,15 +145,17 @@ unchanged = len(base) - len(removed) - len(changed)
 
 print(f"KABI CRC Summary: baseline={len(base)}, unchanged={unchanged}, added={len(added)}, changed={len(changed)}, removed={len(removed)}")
 
+level = "::warning::" if allow_drift else "::error::"
+
 if changed:
-    print("::error::KABI CRC CHANGED for exported symbols (breaks /vendor_dlkm MODVERSIONS!):")
+    print(f"{level}KABI CRC CHANGED for exported symbols (breaks /vendor_dlkm MODVERSIONS!):")
     for sym, old_crc, new_crc in changed[:50]:
         print(f"  CHANGED: {sym}: {old_crc} -> {new_crc}")
     if len(changed) > 50:
         print(f"  ... and {len(changed) - 50} more changed symbols")
 
 if removed:
-    print("::error::KABI SYMBOLS REMOVED (breaks /vendor_dlkm MODVERSIONS!):")
+    print(f"{level}KABI SYMBOLS REMOVED (breaks /vendor_dlkm MODVERSIONS!):")
     for sym in removed[:50]:
         print(f"  REMOVED: {sym}")
     if len(removed) > 50:

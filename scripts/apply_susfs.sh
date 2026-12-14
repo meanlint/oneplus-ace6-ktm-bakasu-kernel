@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-KERNEL_DIR="${1:?Usage: apply_susfs.sh <kernel_dir> <base_defconfig> <susfs_dir> <patches_dir> <droidspaces_dir>}"
+KERNEL_DIR="${1:?Usage: apply_susfs.sh <kernel_dir> <base_defconfig|upstream> <susfs_dir> <patches_dir> <droidspaces_dir>}"
 BASE_DEFCONFIG="${2:?}"
 SUSFS_DIR="${3:?}"
 KERNEL_PATCHES_DIR="${4:?}"
@@ -11,6 +11,7 @@ DROIDSPACES_DIR="${5:?}"
 
 KMI_PREFIX="${KMI_PREFIX:--android15-8}"
 LOCALVERSION_STR="${LOCALVERSION_STR:-}"
+UPSTREAM_DEFCONFIGS="${UPSTREAM_DEFCONFIGS:-gki_defconfig vendor/sun_perf.config vendor/oplus/sun_perf.config}"
 BAKASU_REF="${BAKASU_REF:-main}"
 SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android15-6.6}"
 ENABLE_KPM="${ENABLE_KPM:-false}"
@@ -140,16 +141,35 @@ if [ "$ENABLE_ZSTD_157" = "true" ]; then
   grep -m1 "ZSTD_VERSION_RELEASE" include/linux/zstd_lib.h || true
 fi
 
-echo "=== [11/12] Applying optimal Kconfig (4K + GKI KMI vermagic + KABI-safe feature set) ==="
+echo "=== [11/12] Committing patched source tree (keeps worktree clean, prevents -dirty) ==="
+mkdir -p .git/info
+grep -qxF '/out/' .git/info/exclude 2>/dev/null || echo '/out/' >> .git/info/exclude
+git config user.name "github-actions[bot]"
+git config user.email "github-actions[bot]@users.noreply.github.com"
+git add -A
+git commit -q -m "Integrate BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7" || true
+
+echo "=== [12/12] Generating base .config and applying KABI-safe feature Kconfig ==="
 mkdir -p out
-cp "$BASE_DEFCONFIG" out/.config
+if [ "$BASE_DEFCONFIG" = "upstream" ] || [ -z "$BASE_DEFCONFIG" ]; then
+  echo "Synthesizing base .config from upstream fragments: ${UPSTREAM_DEFCONFIGS}"
+  MAKE_CFG_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+  # shellcheck disable=SC2086
+  make $MAKE_CFG_ARGS $UPSTREAM_DEFCONFIGS
+else
+  echo "Using explicit base defconfig file: ${BASE_DEFCONFIG}"
+  cp "$BASE_DEFCONFIG" out/.config
+fi
 
 # Lock vermagic to standard Android 15 GKI KMI format (e.g. -android15-8-g<12-char-sha>)
 scripts/config --file out/.config --disable LOCALVERSION_AUTO
 scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_STR"
 
-# Avoid spurious compiler warning failures across Clang revisions
+# Avoid spurious compiler warning failures across Clang revisions & enforce stock non-LTO
 scripts/config --file out/.config --disable WERROR
+scripts/config --file out/.config --enable LTO_NONE
+scripts/config --file out/.config --disable LTO_CLANG_THIN
+scripts/config --file out/.config --disable LTO_CLANG_FULL
 
 # Ensure core dependencies
 scripts/config --file out/.config --enable ARM64_4K_PAGES
@@ -182,12 +202,15 @@ scripts/config --file out/.config --enable KSU_SUSFS_PRIORITY_UID_FILTER
 
 if [ "$ENABLE_BBG" = "true" ]; then
   scripts/config --file out/.config --enable BBG
-  CUR_LSM=$(grep -m1 '^CONFIG_LSM=' out/.config | sed -E 's/^CONFIG_LSM="(.*)"$/\1/')
+  CUR_LSM=$(grep -m1 '^CONFIG_LSM=' out/.config | sed -E 's/^CONFIG_LSM="(.*)"$/\1/' || true)
   case "$CUR_LSM" in
     *baseband_guard*) ;;
     *selinux*)
       NEW_LSM=$(echo "$CUR_LSM" | sed 's/selinux/selinux,baseband_guard/')
       scripts/config --file out/.config --set-str LSM "$NEW_LSM"
+      ;;
+    "")
+      echo "CONFIG_LSM not set yet in out/.config; relying on patched security/Kconfig default."
       ;;
     *)
       scripts/config --file out/.config --set-str LSM "${CUR_LSM},baseband_guard"
@@ -260,11 +283,5 @@ if [ "$ENABLE_KPM" = "true" ]; then
 else
   scripts/config --file out/.config --disable KPM || true
 fi
-
-echo "=== [12/12] Committing patched tree ==="
-git config user.name "github-actions[bot]"
-git config user.email "github-actions[bot]@users.noreply.github.com"
-git add -A
-git commit -q -m "Integrate BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7" || true
 
 echo "=== apply_susfs.sh completed cleanly ==="

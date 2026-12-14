@@ -11,7 +11,7 @@
 * **目标系统基准**：PixelOS 17 / LineageOS 24.0（Android 17，4K 页大小，A/B 分区，boot header v4）
 * **上游内核源码**：
   * 主内核：`https://github.com/LineageOS/android_kernel_oneplus_sm8750`
-  * 分支与精确 Commit：`lineage-24.0` @ `2d6daf0b052473a3967e57b2ac3de170656fefe9`（`6.6.164-android15-8-g2d6daf0b0524`）
+  * 分支与基线配置：自动追踪 `lineage-24.0` 最新提交（如 `2d6daf0b052473a3967e57b2ac3de170656fefe9`，`6.6.164-android15-8-g2d6daf0b0524`），构建期直接由上游 `gki_defconfig` + `vendor/sun_perf.config` + `vendor/oplus/sun_perf.config` 实时合成基线 `.config`（与 `LineageOS/android_device_oneplus_sm8750-common` 的 `BoardConfigCommon.mk` 完全一致）
   * 配套模块树：`https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules`（`lineage-24.0`，供内核构建期解析 OPLUS 软链接）
 * **已实机验证通过的 Release**：
   * **Pure 版**（`v6.6.144-20261212-0308`）：仅 `BakaSU + SuSFS`
@@ -26,11 +26,10 @@
 .
 ├── .github/workflows/build.yml        # GitHub Actions 自动化编译、校验、AnyKernel3 打包与 Release 发布
 ├── anykernel/anykernel.sh             # AnyKernel3 刷机脚本（仅替换 boot 内 Image，保留原 dtb 与 header v4）
-├── configs/ktm_6.6.144_base_defconfig # 从实机 /proc/config.gz 导出的完整基线配置（8770 行）
-├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、应用 Kconfig 的核心脚本
+├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、由上游 defconfig 片段合成并应用 Kconfig
 ├── scripts/integrate_amneziawg.sh     # 将 AmneziaWG 符号/slab 隔离后内置集成（与 WireGuard 共存）
 ├── scripts/check_kabi.sh              # 提取 vmlinux 导出符号 CRC 并与上次 Release 基线自动比对门禁
-├── scripts/check_upstream.sh          # 巡检各上游组件最新 commit、比对上次 Release 状态与监测 LineageOS 更新
+├── scripts/check_upstream.sh          # 巡检 LineageOS sm8750 与各上游组件最新 commit 并比对上次 Release 状态
 ├── README.md                          # 面向用户的英文默认说明与刷机指南
 ├── README_ZH.md                       # 面向用户的中文说明与刷机指南
 └── KERNEL_GUIDE.md                    # 本工程交接文档
@@ -143,19 +142,15 @@ gh run list --limit 5
 gh run view <RUN_ID> --log-failed
 ```
 
-### 5.2 当 ROM 升级新版本（内核 commit 变化）时如何同步？
-只需 3 步即可追平新 ROM：
-1. 在升级后的手机上导出新的实机配置与 `vermagic`：
-   ```sh
-   su -c 'zcat /proc/config.gz > /sdcard/Download/new_defconfig'
-   uname -r   # 例如 6.6.164-android15-8-gXXXXXXXXXXXX
-   ```
-2. 用新配置覆盖 `configs/ktm_6.6.144_base_defconfig`（或新建并更新 `build.yml` 路径）；
-3. 触发 Actions 时填入新的 `kernel_commit`（完整 40 位 SHA），`localversion` 留空即自动生成规范 GKI 版本串 `-android15-8-g<12位commit>`（如需匹配旧 ROM 的 `-4k-g...` 也可手动覆盖），主版本号（如 `6.6.144` → `6.6.164`）会自动从 `sm8750/Makefile` 读取。
+### 5.2 当 ROM / 上游内核升级新版本时如何同步？
+已完全自动化，无需再从手机手动导出 `/proc/config.gz`：
+1. **自动同步**：每周定时巡检会自动解析 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`）最新 HEAD；若上游内核或任一组件有新提交，工作流会自动拉取最新源码、按上游 `gki_defconfig + vendor/sun_perf.config + vendor/oplus/sun_perf.config` 实时合成基线 `.config`，并按新提交生成规范 GKI 版本串 `-android15-8-g<12位commit>`（主版本号如 `6.6.164` 自动从 `sm8750/Makefile` 读取）后自动发布新版 Release；
+2. **手动即时追平或锁定旧提交**：在 GitHub Actions 触发 `build.yml` 时，`kernel_commit` 留空即构建 `lineage-24.0` 最新提交；若要回退或锁定特定提交，填入 40 位 SHA 即可（如需匹配旧 ROM 的 `-4k-g...` 也可通过 `localversion` 手动覆盖）；
+3. **如某次新 ROM 新增了额外上游片段**：只需调整 `scripts/apply_susfs.sh` 中的 `UPSTREAM_DEFCONFIGS` 变量（或传入显式 defconfig 文件路径回退）。
 
 ### 5.3 移植到其他机型或新 ROM（如自建 YAAP）的改动清单
 如果想把这套自动化流水线复用到另一台设备或自建 YAAP ROM，只需要改 **4 个地方**：
-1. **`configs/`**：换成目标设备的 `/proc/config.gz`（或对应的 `defconfig`）；
+1. **`scripts/apply_susfs.sh` 的 `UPSTREAM_DEFCONFIGS`**：改为目标设备在 `BoardConfig*.mk` 中对应的 `TARGET_KERNEL_CONFIG` 片段组合（或传入目标设备的 `/proc/config.gz` 静态文件路径）；
 2. **`.github/workflows/build.yml`**：
    * 替换内核仓库 URL、分支/commit（如无 OPLUS 软链接可去掉 `sm8750-modules` 克隆）；
    * 修改 `EXPECTED_VER` 的主版本号（如 `6.1.xx` / `6.6.xx` / `6.12.xx`）及对应的 `susfs_branch`（如 `gki-android14-6.1` / `gki-android15-6.6` / `gki-android16-6.12`）；
@@ -165,9 +160,8 @@ gh run view <RUN_ID> --log-failed
 
 ### 5.4 自动定期巡检与上游同步机制
 `.github/workflows/build.yml` 已配置每周一次的定时巡检（`cron: "0 20 * * 0"`，即北京时间每周一 04:00），通过 `scripts/check_upstream.sh` 实现“有实质更新才编译发版”：
-* **精准路径过滤**：仅追踪真正影响内核镜像的上游路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
-* **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化则自动编译发布新 Release 并在 Release Notes 附上各组件 diff 链接；
-* **内核本体仅提醒不盲追**：定时任务同时监测 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`），发现新提交时仅创建/更新一个追踪 Issue 提醒，绝不擅自改动锁定的 `kernel_commit` 与 `vermagic`，避免破坏现有 `/vendor_dlkm` 兼容。
+* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像的上游组件路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
+* **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化（包括上游内核新提交）则自动拉取最新上游源码、实时合成上游 defconfig 并编译发布新 Release，在 Release Notes 附上各组件 diff 链接；
 * **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
 * **CI 加速与现代化**：工作流已接入 `ccache`（`CC="ccache clang"` + `actions/cache@v6` 持久化），并将所有 GitHub Actions 升级至 Node 24 原生大版本（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）。
 * **自动防 60 天休眠保活**：定时巡检时顺带检查最近一次提交时间，仅当仓库连续 **>= 45 天无任何提交**时才自动推送一条空提交（`git commit --allow-empty`）重置 GitHub 的 60 天定时任务暂停计时器，平时零干扰、不产生多余文件。

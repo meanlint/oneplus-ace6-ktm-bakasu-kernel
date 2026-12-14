@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       kernel_commit:
-        description: "LineageOS/android_kernel_oneplus_sm8750 commit SHA (lineage-24.0)"
+        description: "LineageOS sm8750 commit SHA (blank/auto -> latest lineage-24.0 HEAD)"
         required: false
-        default: "2d6daf0b052473a3967e57b2ac3de170656fefe9"
+        default: ""
       localversion:
         description: "Override CONFIG_LOCALVERSION (blank/auto -> standard GKI: -android15-8-g<12-char-commit>)"
         required: false
@@ -89,7 +89,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
   group: kernel-build-${{ github.ref }}
@@ -102,6 +101,7 @@ jobs:
     outputs:
       should_build: ${{ steps.upstream.outputs.should_build }}
       has_changes: ${{ steps.upstream.outputs.has_changes }}
+      resolved_kernel_commit: ${{ steps.upstream.outputs.resolved_kernel_commit }}
       prev_release_tag: ${{ steps.upstream.outputs.prev_release_tag }}
       upstream_state_b64: ${{ steps.upstream.outputs.upstream_state_b64 }}
       changes_md_b64: ${{ steps.upstream.outputs.changes_md_b64 }}
@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
         run: |
@@ -170,9 +170,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ccache-sm8750-${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}-${{ github.run_id }}
+          key: ccache-sm8750-${{ needs.check.outputs.resolved_kernel_commit }}-${{ github.run_id }}
           restore-keys: |
-            ccache-sm8750-${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}-
+            ccache-sm8750-${{ needs.check.outputs.resolved_kernel_commit }}-
+            ccache-sm8750-
 
       - name: Download AOSP Clang (r547379)
         if: steps.cache-clang.outputs.cache-hit != 'true'
@@ -184,11 +185,11 @@ jobs:
 
       - name: Clone kernel, sm8750-modules, SuSFS, kernel_patches, Droidspaces, AmneziaWG & zstd
         env:
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          KERNEL_COMMIT: ${{ needs.check.outputs.resolved_kernel_commit }}
           LOCALVERSION_INPUT: ${{ inputs.localversion || '' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
-          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
-          ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ (github.event_name == 'schedule' || inputs.enable_amneziawg != false) && 'true' || 'false' }}
+          ENABLE_ZSTD_157: ${{ (github.event_name == 'schedule' || inputs.enable_zstd_157 != false) && 'true' || 'false' }}
         run: |
           mkdir -p sm8750
           cd sm8750
@@ -233,31 +234,33 @@ jobs:
           LOCALVERSION_STR: ${{ inputs.localversion || '' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
-          ENABLE_BBG: ${{ inputs.enable_bbg != false && 'true' || 'false' }}
-          ENABLE_NOMOUNT: ${{ inputs.enable_nomount != false && 'true' || 'false' }}
-          ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
-          ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
-          ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
-          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
-          ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
-          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
-          ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
+          ENABLE_BBG: ${{ (github.event_name == 'schedule' || inputs.enable_bbg != false) && 'true' || 'false' }}
+          ENABLE_NOMOUNT: ${{ (github.event_name == 'schedule' || inputs.enable_nomount != false) && 'true' || 'false' }}
+          ENABLE_NTSYNC: ${{ (github.event_name == 'schedule' || inputs.enable_ntsync != false) && 'true' || 'false' }}
+          ENABLE_DROIDSPACES: ${{ (github.event_name == 'schedule' || inputs.enable_droidspaces != false) && 'true' || 'false' }}
+          ENABLE_EXTRA_FS: ${{ (github.event_name == 'schedule' || inputs.enable_extra_fs != false) && 'true' || 'false' }}
+          ENABLE_STEALTH_HARDENING: ${{ (github.event_name == 'schedule' || inputs.enable_stealth_hardening != false) && 'true' || 'false' }}
+          ENABLE_PERF_TWEAKS: ${{ (github.event_name == 'schedule' || inputs.enable_perf_tweaks != false) && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ (github.event_name == 'schedule' || inputs.enable_amneziawg != false) && 'true' || 'false' }}
+          ENABLE_ZSTD_157: ${{ (github.event_name == 'schedule' || inputs.enable_zstd_157 != false) && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           AMNEZIAWG_DIR: ${{ github.workspace }}/amneziawg
           ZSTD_DIR: ${{ github.workspace }}/zstd-1.5.7
         run: |
+          export PATH="${{ github.workspace }}/clang/bin:$PATH"
           chmod +x scripts/apply_susfs.sh scripts/integrate_amneziawg.sh
           bash scripts/apply_susfs.sh \
             "${{ github.workspace }}/sm8750" \
-            "${{ github.workspace }}/configs/ktm_6.6.144_base_defconfig" \
+            "upstream" \
             "${{ github.workspace }}/susfs4ksu" \
             "${{ github.workspace }}/kernel_patches" \
             "${{ github.workspace }}/Droidspaces-OSS"
 
       - name: Build kernel Image
         env:
-          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
-          ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
+          ENABLE_BBG: ${{ (github.event_name == 'schedule' || inputs.enable_bbg != false) && 'true' || 'false' }}
+          ENABLE_STEALTH_HARDENING: ${{ (github.event_name == 'schedule' || inputs.enable_stealth_hardening != false) && 'true' || 'false' }}
+          ENABLE_PERF_TWEAKS: ${{ (github.event_name == 'schedule' || inputs.enable_perf_tweaks != false) && 'true' || 'false' }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 4G
           CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime
@@ -287,6 +290,14 @@ jobs:
           make $MAKE_ARGS olddefconfig
           echo "=== Key feature config values ==="
           grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|ARM64_4K|MODVERSIONS|KFENCE_DEFERRABLE|RCU_LAZY|RCU_NOCB_CPU_DEFAULT_ALL|WQ_POWER_EFFICIENT_DEFAULT|CRYPTO_AES_ARM64_CE_CCM|CRYPTO_SHA3_ARM64|LTO_)" out/.config || true
+          if ! grep -qE '^CONFIG_LSM=".*selinux.*"' out/.config; then
+            echo "::error::CONFIG_LSM is missing selinux!"
+            exit 1
+          fi
+          if [ "$ENABLE_BBG" = "true" ] && ! grep -qE '^CONFIG_LSM=".*baseband_guard.*"' out/.config; then
+            echo "::error::CONFIG_LSM is missing baseband_guard!"
+            exit 1
+          fi
           if [ -n "$EXTRA_KCFLAGS" ]; then
             make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" KCFLAGS="$EXTRA_KCFLAGS" Image
           else
@@ -299,11 +310,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          KERNEL_COMMIT: ${{ needs.check.outputs.resolved_kernel_commit }}
           LOCALVERSION_INPUT: ${{ inputs.localversion || '' }}
           EXPECTED_VER: ${{ env.KERNEL_VER }}${{ env.RESOLVED_LOCALVERSION }}
-          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
-          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
+          ENABLE_STEALTH_HARDENING: ${{ (github.event_name == 'schedule' || inputs.enable_stealth_hardening != false) && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ (github.event_name == 'schedule' || inputs.enable_amneziawg != false) && 'true' || 'false' }}
           ALLOW_KABI_DRIFT: ${{ inputs.allow_kabi_drift == true && 'true' || 'false' }}
         run: |
           export PATH="${{ github.workspace }}/clang/bin:$PATH"
@@ -346,18 +357,18 @@ jobs:
 
       - name: Package AnyKernel3 zip
         env:
-          ENABLE_BBG: ${{ inputs.enable_bbg != false && 'true' || 'false' }}
-          ENABLE_NOMOUNT: ${{ inputs.enable_nomount != false && 'true' || 'false' }}
-          ENABLE_NTSYNC: ${{ inputs.enable_ntsync != false && 'true' || 'false' }}
-          ENABLE_DROIDSPACES: ${{ inputs.enable_droidspaces != false && 'true' || 'false' }}
-          ENABLE_EXTRA_FS: ${{ inputs.enable_extra_fs != false && 'true' || 'false' }}
-          ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
-          ENABLE_PERF_TWEAKS: ${{ inputs.enable_perf_tweaks != false && 'true' || 'false' }}
-          ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
-          ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
+          ENABLE_BBG: ${{ (github.event_name == 'schedule' || inputs.enable_bbg != false) && 'true' || 'false' }}
+          ENABLE_NOMOUNT: ${{ (github.event_name == 'schedule' || inputs.enable_nomount != false) && 'true' || 'false' }}
+          ENABLE_NTSYNC: ${{ (github.event_name == 'schedule' || inputs.enable_ntsync != false) && 'true' || 'false' }}
+          ENABLE_DROIDSPACES: ${{ (github.event_name == 'schedule' || inputs.enable_droidspaces != false) && 'true' || 'false' }}
+          ENABLE_EXTRA_FS: ${{ (github.event_name == 'schedule' || inputs.enable_extra_fs != false) && 'true' || 'false' }}
+          ENABLE_STEALTH_HARDENING: ${{ (github.event_name == 'schedule' || inputs.enable_stealth_hardening != false) && 'true' || 'false' }}
+          ENABLE_PERF_TWEAKS: ${{ (github.event_name == 'schedule' || inputs.enable_perf_tweaks != false) && 'true' || 'false' }}
+          ENABLE_AMNEZIAWG: ${{ (github.event_name == 'schedule' || inputs.enable_amneziawg != false) && 'true' || 'false' }}
+          ENABLE_ZSTD_157: ${{ (github.event_name == 'schedule' || inputs.enable_zstd_157 != false) && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          KERNEL_COMMIT: ${{ needs.check.outputs.resolved_kernel_commit }}
           LOCALVERSION_STR: ${{ env.RESOLVED_LOCALVERSION }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
@@ -408,7 +419,8 @@ jobs:
             echo "Built from \`LineageOS/android_kernel_oneplus_sm8750\` (\`lineage-24.0\`, commit \`${KERNEL_COMMIT}\`)"
             echo ""
             echo "- **Variant**: ${VARIANT}"
-            echo "- **vermagic**: \`${KERNEL_VER}${LOCALVERSION_STR}\` (locked to match existing \`/vendor_dlkm\`)"
+            echo "- **Base Config**: Upstream \`gki_defconfig + vendor/sun_perf.config + vendor/oplus/sun_perf.config\`"
+            echo "- **vermagic**: \`${KERNEL_VER}${LOCALVERSION_STR}\` (standard Android 15 GKI KMI)"
             echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook)"
             echo "- **Stealth**: SuSFS (\`${SUSFS_BRANCH}\` @ \`${SUSFS_SHA}\`)"
             [ "$ENABLE_STEALTH_HARDENING" = "true" ] && echo "- **Stealth Hardening**: Unicode bypass fix + hidden ADB/JDWP sockets + scrubbed \`/proc/config.gz\`"
@@ -453,7 +465,7 @@ jobs:
           path: dist/release/*
 
       - name: Publish GitHub Release
-        if: ${{ inputs.publish_release != false }}
+        if: ${{ github.event_name == 'schedule' || inputs.publish_release != false }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG_NAME }}

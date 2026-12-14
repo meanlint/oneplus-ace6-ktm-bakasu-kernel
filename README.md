@@ -2,7 +2,7 @@
 
 English | [简体中文](./README_ZH.md)
 
-Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L1` / `ktm`, Snapdragon 8 Elite `SM8750`)**, based on `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0`, pinned to commit `2d6daf0b0524`, `6.6.164-android15-8-g2d6daf0b0524`). Built for devices running **PixelOS 17** / **LineageOS 24.0** (Android 17).
+Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L1` / `ktm`, Snapdragon 8 Elite `SM8750`)**, automatically tracking `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0`, currently `6.6.164-android15-8-g2d6daf0b0524`). Built for devices running **PixelOS 17** / **LineageOS 24.0** (Android 17).
 
 > For full engineering architecture, KABI guardrails, troubleshooting notes, ROM-sync procedures, and cross-device porting instructions, see **[KERNEL_GUIDE.md](./KERNEL_GUIDE.md)** (Chinese).
 
@@ -19,7 +19,7 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 | **Obfuscated VPN** | **AmneziaWG (Built-in)** | Native in-tree AmneziaWG (`amneziawg` interface) with isolated symbols, slab caches, and workqueues so it coexists cleanly with stock built-in WireGuard (`wireguard`) |
 | **Compression & Tuning** | **`lib/zstd` v1.5.7 + Oryon / Power / FS Tuning** | Upgrades in-tree `lib/zstd` to `v1.5.7`, compiles with Qualcomm Oryon scheduling (`-mtune=oryon-1`), enables `RCU_LAZY` + `KFENCE_DEFERRABLE` + `WQ_POWER_EFFICIENT_DEFAULT` + ARM64 AES-CE-CCM/SHA3, plus `s2idle`/`alarmtimer`/1s freezer, 16B `clear_page`, and F2FS fsync/GC/congestion tuning |
 | **FS & Networking** | **NTFS3 / SquashFS / CAKE** | Native OTG NTFS read/write, SquashFS (XZ/ZSTD), and CAKE qdisc (while retaining stock BBR, WireGuard, eBPF, TPROXY, and USB HID) |
-| **KABI & CI Safety** | **Standard GKI `vermagic` + KABI CRC Gate** | Built from on-device `/proc/config.gz` (4K pages, `LTO_NONE`, `CFI_CLANG`, BTF, `MODVERSIONS`), using standard Android 15 GKI KMI release naming (`6.6.164-android15-8-g2d6daf0b0524`, no custom `-4k`/`+`/`-dirty` suffix); CI automatically diffs all exported `vmlinux` symbol CRCs against baseline to preserve `/vendor_dlkm/*.ko` compatibility |
+| **KABI & CI Safety** | **Upstream Defconfig + Standard GKI `vermagic` + KABI CRC Gate** | Synthesizes base `.config` live from upstream `gki_defconfig` + `vendor/sun_perf.config` + `vendor/oplus/sun_perf.config` (4K pages, `LTO_NONE`, `CFI_CLANG`, BTF, `MODVERSIONS`), using standard Android 15 GKI KMI release naming (`6.6.164-android15-8-g<12hex>`, no custom `-4k`/`+`/`-dirty` suffix); CI automatically diffs all exported `vmlinux` symbol CRCs against baseline to preserve `/vendor_dlkm/*.ko` compatibility |
 
 ## Releases & Automated Builds
 
@@ -27,7 +27,7 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 * **Pure (`v6.6.144-20261212-0308`)**: Minimal baseline containing only BakaSU + SuSFS.
 * **Custom & Weekly Auto-Sync**:
   * Trigger **Run workflow** in GitHub Actions anytime to toggle individual features freely (accelerated by `ccache`).
-  * A weekly scheduled check monitors kernel-relevant upstream paths (`BakaSU/kernel`, `SuSFS`, `NoMount/kernel`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`) and automatically builds and publishes a new `Full` Release **only when actual changes land**—never auto-bumping the pinned LineageOS base commit (which instead opens/updates a tracking Issue so `/vendor_dlkm` compatibility is never broken).
+  * A weekly scheduled check monitors `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0` HEAD) alongside all kernel-relevant upstream component paths (`BakaSU/kernel`, `SuSFS`, `NoMount/kernel`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`, and `WildKernels/kernel_patches`) and automatically builds and publishes a new `Full` Release **only when actual changes land** (you can also pin a specific `kernel_commit` manually when dispatching a build).
 
 ## Flashing Guide (Read Before Flashing)
 

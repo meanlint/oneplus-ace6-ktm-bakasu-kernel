@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-基于 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`，锁定 commit `2d6daf0b0524`）自动编译适配 **OnePlus Ace 6（`PLQ110` / `OP6113L1` / `ktm`，骁龙 8 Elite `SM8750`）** 的规范 GKI 版本串（`6.6.164-android15-8-g2d6daf0b0524`）定制内核，适用于运行 PixelOS 17 / LineageOS 24.0（Android 17）的设备。
+基于 `LineageOS/android_kernel_oneplus_sm8750`（自动追踪 `lineage-24.0` 最新提交，当前 `6.6.164-android15-8-g2d6daf0b0524`）自动编译适配 **OnePlus Ace 6（`PLQ110` / `OP6113L1` / `ktm`，骁龙 8 Elite `SM8750`）** 的规范 GKI 版本串定制内核，适用于运行 PixelOS 17 / LineageOS 24.0（Android 17）的设备。
 
 > 完整的架构说明、踩坑记录、KABI 注意事项、追平 ROM 更新与跨机型移植手册请见 **[KERNEL_GUIDE.md](./KERNEL_GUIDE.md)**。
 
@@ -19,12 +19,12 @@
 | **抗 DPI 隧道** | **AmneziaWG（内置共存）** | 原生内核态 AmneziaWG（自动隔离符号与 slab/workqueue 名称），与系统自带 WireGuard 共存 |
 | **压缩与底层优化** | **`lib/zstd` 1.5.7 + Oryon / 功耗 / F2FS 优化** | 内核 `lib/zstd` 升级至 `v1.5.7`，启用 Clang Oryon 管线调度（`-mtune=oryon-1`）、`RCU_LAZY` + `KFENCE_DEFERRABLE` + `WQ_POWER_EFFICIENT_DEFAULT` + ARM64 AES-CE-CCM/SHA3，叠加 `s2idle`/`alarmtimer`/1s 冻结、16B `clear_page` 与 F2FS fsync/GC/拥塞调优 |
 | **文件系统与网络** | **NTFS3 / SquashFS / CAKE** | 原生 OTG 读写 Windows NTFS 硬盘、支持 SquashFS（XZ/ZSTD）与 CAKE 队列算法（同时保留原内核自带的 BBR / WireGuard / eBPF / TPROXY / USB HID） |
-| **驱动与 KABI 门禁** | **规范 GKI `vermagic` + KABI CRC 校验** | 直接基于实机 `/proc/config.gz`（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），采用标准 Android 15 GKI KMI 版本命名（`6.6.164-android15-8-g2d6daf0b0524`，无 `-4k`/`+`/`-dirty` 后缀），CI 自动比对 `vmlinux` 全量导出符号 CRC，确保 `/vendor_dlkm/*.ko` 兼容 |
+| **驱动与 KABI 门禁** | **上游动态 Defconfig + 规范 GKI `vermagic` + KABI CRC 校验** | 直接从上游 `gki_defconfig` + `vendor/sun_perf.config` + `vendor/oplus/sun_perf.config` 实时合成基线配置（4K 页、无 LTO、CFI、BTF、`MODVERSIONS`），采用标准 Android 15 GKI KMI 版本命名（`6.6.164-android15-8-g<12位commit>`，无 `-4k`/`+`/`-dirty` 后缀），CI 自动比对 `vmlinux` 全量导出符号 CRC，确保 `/vendor_dlkm/*.ko` 兼容 |
 
 ## Release 版本说明
 * **Full 满血版**（`v6.6.164-full-*`）：包含上述全部特性（BakaSU + SuSFS + 隐蔽加固 + NoMount + BBG + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7 + 休眠/F2FS 微调 + NTFS3/SquashFS/CAKE）。
 * **Pure 纯净版**（`v6.6.144-20261212-0308`）：仅包含 BakaSU + SuSFS，适合作为最简基线或对照兜底。
-* 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性重新编译；工作流同时每周定时巡检各上游组件（仅检测内核相关路径变更），有实质更新时才自动编译并发布新版 `Full` Release。
+* 你也可以随时在 GitHub Actions 页面点击 **Run workflow** 按需自由开关每一项特性（或手动指定 `kernel_commit`）重新编译；工作流同时每周定时巡检上游 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0`）与各上游组件（仅检测内核相关路径变更），有实质更新时自动合并并编译发布新版 `Full` Release。
 
 ## 刷入前必读（安全流程）
 1. **先备份**：刷入前务必备份当前槽位的 `boot_a/b` 和 `init_boot_a/b`。
