@@ -28,6 +28,7 @@ ENABLE_ZSTD_157="${ENABLE_ZSTD_157:-true}"
 ENABLE_BBR3="${ENABLE_BBR3:-true}"
 ENABLE_ADIOS="${ENABLE_ADIOS:-true}"
 ENABLE_BORE="${ENABLE_BORE:-true}"
+ENABLE_AUTOFDO="${ENABLE_AUTOFDO:-true}"
 AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
 ZSTD_DIR="${ZSTD_DIR:-}"
 BOUTEILLE_PATCHES_DIR="${BOUTEILLE_PATCHES_DIR:-}"
@@ -336,6 +337,15 @@ if [ "$ENABLE_BORE" = "true" ]; then
     || { echo "ERROR: BORE KABI slot ANDROID_KABI_USE missing in include/linux/sched.h!"; exit 1; }
 fi
 
+if [ "$ENABLE_AUTOFDO" = "true" ]; then
+  # Clang >= 20 emits .rel.llvm.call-graph-profile under AutoFDO, which KVM nVHE gen-hyprel rejects.
+  NVHE_MK="arch/arm64/kvm/hyp/nvhe/Makefile.nvhe"
+  if [ -f "$NVHE_MK" ] && ! grep -q '^AUTOFDO_PROFILE' "$NVHE_MK"; then
+    echo 'AUTOFDO_PROFILE := n' >> "$NVHE_MK"
+    echo "Disabled AutoFDO for KVM nVHE hyp in ${NVHE_MK} (Clang >= 20 gen-hyprel compatibility)"
+  fi
+fi
+
 echo "=== [14/15] Committing patched source tree (keeps worktree clean, prevents -dirty) ==="
 mkdir -p .git/info
 grep -qxF '/out/' .git/info/exclude 2>/dev/null || echo '/out/' >> .git/info/exclude
@@ -486,6 +496,12 @@ fi
 
 if [ "$ENABLE_BORE" = "true" ]; then
   scripts/config --file out/.config --enable SCHED_BORE
+fi
+
+if [ "$ENABLE_AUTOFDO" = "true" ]; then
+  scripts/config --file out/.config --enable AUTOFDO_CLANG
+else
+  scripts/config --file out/.config --disable AUTOFDO_CLANG || true
 fi
 
 if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then

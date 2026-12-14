@@ -79,6 +79,11 @@ on:
         required: false
         type: boolean
         default: true
+      enable_autofdo:
+        description: "Enable Clang AutoFDO using in-tree android/gki/aarch64/afdo/kernel.afdo"
+        required: false
+        type: boolean
+        default: true
       enable_kpm:
         description: "Enable CONFIG_KPM (off recommended for minimal stealth footprint)"
         required: false
@@ -288,6 +293,7 @@ jobs:
           ENABLE_BBR3: ${{ (github.event_name == 'schedule' || inputs.enable_bbr3 != false) && 'true' || 'false' }}
           ENABLE_ADIOS: ${{ (github.event_name == 'schedule' || inputs.enable_adios != false) && 'true' || 'false' }}
           ENABLE_BORE: ${{ (github.event_name == 'schedule' || inputs.enable_bore != false) && 'true' || 'false' }}
+          ENABLE_AUTOFDO: ${{ (github.event_name == 'schedule' || inputs.enable_autofdo != false) && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           AMNEZIAWG_DIR: ${{ github.workspace }}/amneziawg
           ZSTD_DIR: ${{ github.workspace }}/zstd-1.5.7
@@ -310,6 +316,7 @@ jobs:
           ENABLE_BBR3: ${{ (github.event_name == 'schedule' || inputs.enable_bbr3 != false) && 'true' || 'false' }}
           ENABLE_ADIOS: ${{ (github.event_name == 'schedule' || inputs.enable_adios != false) && 'true' || 'false' }}
           ENABLE_BORE: ${{ (github.event_name == 'schedule' || inputs.enable_bore != false) && 'true' || 'false' }}
+          ENABLE_AUTOFDO: ${{ (github.event_name == 'schedule' || inputs.enable_autofdo != false) && 'true' || 'false' }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 4G
           CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime
@@ -321,7 +328,7 @@ jobs:
           export KBUILD_BUILD_HOST="build-host"
           export KBUILD_BUILD_VERSION="1"
           if [ "$ENABLE_STEALTH_HARDENING" = "true" ]; then
-            export CONFIG_FAKE_DISABLE="CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_KSU_MULTI_MANAGER_SUPPORT CONFIG_NOMOUNT CONFIG_BBG CONFIG_NTSYNC CONFIG_AMNEZIAWG CONFIG_IP6_NF_NAT CONFIG_USER_NS CONFIG_PID_NS CONFIG_SYSVIPC CONFIG_IPC_NS CONFIG_POSIX_MQUEUE CONFIG_TCP_CONG_BBR3 CONFIG_DEFAULT_BBR3 CONFIG_MQ_IOSCHED_ADIOS CONFIG_MQ_IOSCHED_DEFAULT_ADIOS CONFIG_SCHED_BORE"
+            export CONFIG_FAKE_DISABLE="CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_KSU_MULTI_MANAGER_SUPPORT CONFIG_NOMOUNT CONFIG_BBG CONFIG_NTSYNC CONFIG_AMNEZIAWG CONFIG_IP6_NF_NAT CONFIG_USER_NS CONFIG_PID_NS CONFIG_SYSVIPC CONFIG_IPC_NS CONFIG_POSIX_MQUEUE CONFIG_TCP_CONG_BBR3 CONFIG_DEFAULT_BBR3 CONFIG_MQ_IOSCHED_ADIOS CONFIG_MQ_IOSCHED_DEFAULT_ADIOS CONFIG_SCHED_BORE CONFIG_AUTOFDO_CLANG"
           fi
           EXTRA_KCFLAGS=""
           MLGO_ACTIVE="false"
@@ -351,7 +358,7 @@ jobs:
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS olddefconfig
           echo "=== Key feature config values ==="
-          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|NET_SCH_FQ_PIE|NET_SCH_DEFAULT|DEFAULT_FQ=|DEFAULT_NET_SCH|IP_NF_TARGET_TTL|IP6_NF_TARGET_HL|TLS=|TCP_CONG_BBR|DEFAULT_BBR|DEFAULT_TCP_CONG|MQ_IOSCHED_ADIOS|MQ_IOSCHED_DEFAULT_ADIOS|SCHED_BORE|ARM64_4K|MODVERSIONS|KFENCE_DEFERRABLE|RCU_LAZY|RCU_NOCB_CPU_DEFAULT_ALL|WQ_POWER_EFFICIENT_DEFAULT|CRYPTO_AES_ARM64_CE_CCM|CRYPTO_SHA3_ARM64|LTO_)" out/.config || true
+          grep -E "^CONFIG_(LOCALVERSION|KSU|BBG|LSM=|NOMOUNT|NTSYNC|AMNEZIAWG|WIREGUARD|PID_NS|USER_NS|SYSVIPC|IPC_NS|NTFS3_FS|SQUASHFS|NET_SCH_CAKE|NET_SCH_FQ_PIE|NET_SCH_DEFAULT|DEFAULT_FQ=|DEFAULT_NET_SCH|IP_NF_TARGET_TTL|IP6_NF_TARGET_HL|TLS=|TCP_CONG_BBR|DEFAULT_BBR|DEFAULT_TCP_CONG|MQ_IOSCHED_ADIOS|MQ_IOSCHED_DEFAULT_ADIOS|SCHED_BORE|AUTOFDO_CLANG|ARM64_4K|MODVERSIONS|KFENCE_DEFERRABLE|RCU_LAZY|RCU_NOCB_CPU_DEFAULT_ALL|WQ_POWER_EFFICIENT_DEFAULT|CRYPTO_AES_ARM64_CE_CCM|CRYPTO_SHA3_ARM64|LTO_)" out/.config || true
           if ! grep -qE '^CONFIG_LSM=".*selinux.*"' out/.config; then
             echo "::error::CONFIG_LSM is missing selinux!"
             exit 1
@@ -376,10 +383,24 @@ jobs:
             echo "::error::CONFIG_SCHED_BORE=y is missing!"
             exit 1
           fi
+          AFDO_ARGS=()
+          if [ "$ENABLE_AUTOFDO" = "true" ]; then
+            if ! grep -q '^CONFIG_AUTOFDO_CLANG=y$' out/.config; then
+              echo "::error::CONFIG_AUTOFDO_CLANG=y is missing!"
+              exit 1
+            fi
+            AFDO_PROFILE="${{ github.workspace }}/sm8750/android/gki/aarch64/afdo/kernel.afdo"
+            if [ ! -f "$AFDO_PROFILE" ]; then
+              echo "::error::In-tree AutoFDO profile not found at ${AFDO_PROFILE}!"
+              exit 1
+            fi
+            AFDO_ARGS=(CLANG_AUTOFDO_PROFILE="$AFDO_PROFILE")
+            echo "Enabled Clang AutoFDO profile: ${AFDO_PROFILE} ($(du -h "$AFDO_PROFILE" | cut -f1))"
+          fi
           if [ -n "$EXTRA_KCFLAGS" ]; then
-            make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" KCFLAGS="$EXTRA_KCFLAGS" Image
+            make -j"$(nproc)" $MAKE_ARGS "${AFDO_ARGS[@]}" CC="ccache clang" KCFLAGS="$EXTRA_KCFLAGS" Image
           else
-            make -j"$(nproc)" $MAKE_ARGS CC="ccache clang" Image
+            make -j"$(nproc)" $MAKE_ARGS "${AFDO_ARGS[@]}" CC="ccache clang" Image
           fi
           echo "=== ccache stats ==="
           ccache -s
@@ -485,6 +506,7 @@ jobs:
           ENABLE_BBR3: ${{ (github.event_name == 'schedule' || inputs.enable_bbr3 != false) && 'true' || 'false' }}
           ENABLE_ADIOS: ${{ (github.event_name == 'schedule' || inputs.enable_adios != false) && 'true' || 'false' }}
           ENABLE_BORE: ${{ (github.event_name == 'schedule' || inputs.enable_bore != false) && 'true' || 'false' }}
+          ENABLE_AUTOFDO: ${{ (github.event_name == 'schedule' || inputs.enable_autofdo != false) && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
           KERNEL_COMMIT: ${{ needs.check.outputs.resolved_kernel_commit }}
@@ -496,10 +518,10 @@ jobs:
           CHANGES_MD_B64: ${{ needs.check.outputs.changes_md_b64 }}
           PREV_RELEASE_TAG: ${{ needs.check.outputs.prev_release_tag }}
         run: |
-          if [ "$ENABLE_BBG" = "true" ] && [ "$ENABLE_NOMOUNT" = "true" ] && [ "$ENABLE_NTSYNC" = "true" ] && [ "$ENABLE_DROIDSPACES" = "true" ] && [ "$ENABLE_EXTRA_FS" = "true" ] && [ "$ENABLE_STEALTH_HARDENING" = "true" ] && [ "$ENABLE_PERF_TWEAKS" = "true" ] && [ "$ENABLE_AMNEZIAWG" = "true" ] && [ "$ENABLE_ZSTD_157" = "true" ] && [ "$ENABLE_BBR3" = "true" ] && [ "$ENABLE_ADIOS" = "true" ] && [ "$ENABLE_BORE" = "true" ]; then
+          if [ "$ENABLE_BBG" = "true" ] && [ "$ENABLE_NOMOUNT" = "true" ] && [ "$ENABLE_NTSYNC" = "true" ] && [ "$ENABLE_DROIDSPACES" = "true" ] && [ "$ENABLE_EXTRA_FS" = "true" ] && [ "$ENABLE_STEALTH_HARDENING" = "true" ] && [ "$ENABLE_PERF_TWEAKS" = "true" ] && [ "$ENABLE_AMNEZIAWG" = "true" ] && [ "$ENABLE_ZSTD_157" = "true" ] && [ "$ENABLE_BBR3" = "true" ] && [ "$ENABLE_ADIOS" = "true" ] && [ "$ENABLE_BORE" = "true" ] && [ "$ENABLE_AUTOFDO" = "true" ]; then
             VARIANT="Full"
             VARIANT_LOWER="full"
-          elif [ "$ENABLE_BBG" = "false" ] && [ "$ENABLE_NOMOUNT" = "false" ] && [ "$ENABLE_NTSYNC" = "false" ] && [ "$ENABLE_DROIDSPACES" = "false" ] && [ "$ENABLE_EXTRA_FS" = "false" ] && [ "$ENABLE_STEALTH_HARDENING" = "false" ] && [ "$ENABLE_PERF_TWEAKS" = "false" ] && [ "$ENABLE_AMNEZIAWG" = "false" ] && [ "$ENABLE_ZSTD_157" = "false" ] && [ "$ENABLE_BBR3" = "false" ] && [ "$ENABLE_ADIOS" = "false" ] && [ "$ENABLE_BORE" = "false" ]; then
+          elif [ "$ENABLE_BBG" = "false" ] && [ "$ENABLE_NOMOUNT" = "false" ] && [ "$ENABLE_NTSYNC" = "false" ] && [ "$ENABLE_DROIDSPACES" = "false" ] && [ "$ENABLE_EXTRA_FS" = "false" ] && [ "$ENABLE_STEALTH_HARDENING" = "false" ] && [ "$ENABLE_PERF_TWEAKS" = "false" ] && [ "$ENABLE_AMNEZIAWG" = "false" ] && [ "$ENABLE_ZSTD_157" = "false" ] && [ "$ENABLE_BBR3" = "false" ] && [ "$ENABLE_ADIOS" = "false" ] && [ "$ENABLE_BORE" = "false" ] && [ "$ENABLE_AUTOFDO" = "false" ]; then
             VARIANT="Pure"
             VARIANT_LOWER="pure"
           else
@@ -553,6 +575,7 @@ jobs:
             [ "$ENABLE_BBR3" = "true" ] && echo "- **TCP Congestion Control**: Google **BBRv3** + **FQ** qdisc (default \`bbr3\` + \`fq\`, KMI-safe + per-socket ctx hardening, coexists with \`bbr\`/\`cubic\`)"
             [ "$ENABLE_ADIOS" = "true" ] && echo "- **I/O Scheduler**: **ADIOS** adaptive deadline elevator (default for blk-mq, runtime switchable)"
             [ "$ENABLE_BORE" = "true" ] && echo "- **CPU Scheduler**: **BORE 5.9.6** on EEVDF (KMI-safe via \`ANDROID_KABI_USE\`, toggleable via \`/proc/sys/kernel/sched_bore\`)"
+            [ "$ENABLE_AUTOFDO" = "true" ] && echo "- **Profile-Guided Optimization**: Clang **AutoFDO** (\`CONFIG_AUTOFDO_CLANG=y\`, Google in-tree \`android/gki/aarch64/afdo/kernel.afdo\`)"
             [ "$ENABLE_PERF_TWEAKS" = "true" ] && echo "- **Oryon / MLGO / Power / FS**: \`-mtune=oryon-1\` (MLGO=\`${MLGO_ACTIVE:-false}\`) + \`RCU_LAZY\` + \`KFENCE_DEFERRABLE\` + \`WQ_POWER_EFFICIENT\` + s2idle/alarmtimer/freezer + 16B \`clear_page\` + F2FS tuning + ARM64 AES-CE-CCM/SHA3"
             [ "$ENABLE_EXTRA_FS" = "true" ] && echo "- **Extra FS & Net**: NTFS3 + SquashFS (XZ/ZSTD) + CAKE / FQ_PIE qdisc + TTL/HL target + kTLS"
             [ "$ENABLE_KPM" = "true" ] && echo "- **KPM**: Enabled (\`CONFIG_KPM=y\`)"

@@ -68,8 +68,8 @@
 8. **经审计的 Oryon / 功耗 / F2FS / 硬件加密微优化**（`WildKernels/kernel_patches` + Kconfig + Clang 20）：
    * 补丁：`avoid_extra_s2idle_wake_attempts.patch`、`minimise_wakeup_time.patch`、`reduce_freeze_timeout.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`、`f2fs_enlarge_min_fsync_blocks.patch`、`reduce_gc_thread_sleep_time.patch`；
    * Kconfig：`KFENCE_DEFERRABLE`、`RCU_NOCB_CPU_DEFAULT_ALL` + `RCU_LAZY`（关闭 `RCU_LAZY_DEFAULT_OFF`）、`WQ_POWER_EFFICIENT_DEFAULT`、`CRYPTO_AES_ARM64_CE_CCM`、`CRYPTO_SHA3_ARM64`；
-   * 编译调优：`KCFLAGS="-mtune=oryon-1 -mllvm -regalloc-enable-advisor=release"`（Clang 20 Oryon 指令调度 + **MLGO** 机器学习寄存器分配，经 16 活跃变量探针校验后自动启用）。
-   * 已审计排除：破坏 `tcp_sock` KABI 的 `CONFIG_MPTCP`、6.6 SM8750 会 bootloop 的 `AutoFDO`、缺少配套用户态策略的 `HMBIRD`/`sched_ext`、反向移植面过大的 `mTHP`、无用户态会暴露 `/dev/vpnhide_ctrl` 的 `VPNHide`，以及含非法内核 NEON 的 `optimise_memcmp.patch`、`int_sqrt.patch`、`file_struct_8bytes_align.patch`、`add_timeout_wakelocks_globally.patch`。
+   * 编译调优：`KCFLAGS="-mtune=oryon-1 -mllvm -regalloc-enable-advisor=release"`（Clang 20 Oryon 指令调度 + **MLGO** 机器学习寄存器分配，经 16 活跃变量探针校验后自动启用）+ **Clang AutoFDO**（`CONFIG_AUTOFDO_CLANG=y` + 内核自带 `android/gki/aarch64/afdo/kernel.afdo`，并自动在 `arch/arm64/kvm/hyp/nvhe/Makefile.nvhe` 补齐 `AUTOFDO_PROFILE := n` 以兼容 Clang ≥ 20 的 `gen-hyprel`；带独立 `enable_autofdo` 开关可随时关闭回退）。
+   * 已审计排除：破坏 `tcp_sock` KABI 的 `CONFIG_MPTCP`、缺少配套用户态策略的 `HMBIRD`/`sched_ext`、反向移植面过大的 `mTHP` / `ZRAM compressed_writeback`、无用户态会暴露 `/dev/vpnhide_ctrl` 的 `VPNHide`，以及含非法内核 NEON 的 `optimise_memcmp.patch`、`int_sqrt.patch`、`file_struct_8bytes_align.patch`、`add_timeout_wakelocks_globally.patch`。
 9. **AmneziaWG 原生内置**（`https://github.com/amnezia-vpn/amneziawg-linux-kernel-module`）：
    * 由 `scripts/integrate_amneziawg.sh` 将内部 `wg_*` 符号、`allowedips_node`/`ratelimiter_entry` slab 名与 workqueue 名隔离为 `awg_*`，与 `CONFIG_WIREGUARD=y` 共存不冲突，开启 `CONFIG_AMNEZIAWG=y`。
 10. **`lib/zstd` 1.5.7 升级**（`https://github.com/facebook/zstd` `v1.5.7`）：
