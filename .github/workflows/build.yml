@@ -102,6 +102,7 @@ jobs:
       should_build: ${{ steps.upstream.outputs.should_build }}
       has_changes: ${{ steps.upstream.outputs.has_changes }}
       resolved_kernel_commit: ${{ steps.upstream.outputs.resolved_kernel_commit }}
+      resolved_nomount_commit: ${{ steps.upstream.outputs.resolved_nomount_commit }}
       prev_release_tag: ${{ steps.upstream.outputs.prev_release_tag }}
       upstream_state_b64: ${{ steps.upstream.outputs.upstream_state_b64 }}
       changes_md_b64: ${{ steps.upstream.outputs.changes_md_b64 }}
@@ -118,6 +119,7 @@ jobs:
           KERNEL_COMMIT: ${{ inputs.kernel_commit || '' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+          NOMOUNT_REF: ${{ needs.check.outputs.resolved_nomount_commit }}
         run: |
           chmod +x scripts/check_upstream.sh
           bash scripts/check_upstream.sh
@@ -156,7 +158,7 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev dwarves \
-            cpio zstd lz4 python3 git curl zip unzip ccache
+            cpio zstd lz4 xz-utils python3 git curl zip unzip ccache
           pahole --version
 
       - name: Cache AOSP Clang toolchain
@@ -182,6 +184,22 @@ jobs:
           curl -fLSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz" \
             | tar -xz -C "${{ github.workspace }}/clang"
           "${{ github.workspace }}/clang/bin/clang" --version
+
+      - name: Cache Zig toolchain (0.17.1 for NoMount metamodule)
+        id: cache-zig
+        if: ${{ github.event_name == 'schedule' || inputs.enable_nomount != false }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/zig
+          key: zig-0.17.1-linux-x86_64-v1
+
+      - name: Download Zig (0.17.1)
+        if: ${{ (github.event_name == 'schedule' || inputs.enable_nomount != false) && steps.cache-zig.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p "${{ github.workspace }}/zig"
+          curl -fLSs "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz" \
+            | tar -xJ --strip-components=1 -C "${{ github.workspace }}/zig"
+          "${{ github.workspace }}/zig/zig" version
 
       - name: Clone kernel, sm8750-modules, SuSFS, kernel_patches, Droidspaces, AmneziaWG & zstd
         env:
@@ -234,6 +252,7 @@ jobs:
           LOCALVERSION_STR: ${{ inputs.localversion || '' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+          NOMOUNT_REF: ${{ needs.check.outputs.resolved_nomount_commit }}
           ENABLE_BBG: ${{ (github.event_name == 'schedule' || inputs.enable_bbg != false) && 'true' || 'false' }}
           ENABLE_NOMOUNT: ${{ (github.event_name == 'schedule' || inputs.enable_nomount != false) && 'true' || 'false' }}
           ENABLE_NTSYNC: ${{ (github.event_name == 'schedule' || inputs.enable_ntsync != false) && 'true' || 'false' }}
@@ -355,6 +374,18 @@ jobs:
             "${{ github.workspace }}/sm8750/out" \
             "${{ github.workspace }}/kabi-crcs.txt.gz"
 
+      - name: Build matching NoMount metamodule zip
+        if: ${{ github.event_name == 'schedule' || inputs.enable_nomount != false }}
+        env:
+          NOMOUNT_BRANCH: dev
+        run: |
+          export PATH="${{ github.workspace }}/clang/bin:$PATH"
+          chmod +x scripts/build_nomount_module.sh
+          bash scripts/build_nomount_module.sh \
+            "${{ github.workspace }}/sm8750/NoMount" \
+            "${{ github.workspace }}/dist/release" \
+            "${{ github.workspace }}/zig/zig"
+
       - name: Package AnyKernel3 zip
         env:
           ENABLE_BBG: ${{ (github.event_name == 'schedule' || inputs.enable_bbg != false) && 'true' || 'false' }}
@@ -372,6 +403,7 @@ jobs:
           LOCALVERSION_STR: ${{ env.RESOLVED_LOCALVERSION }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
+          NOMOUNT_REF: ${{ needs.check.outputs.resolved_nomount_commit }}
           UPSTREAM_STATE_B64: ${{ needs.check.outputs.upstream_state_b64 }}
           CHANGES_MD_B64: ${{ needs.check.outputs.changes_md_b64 }}
           PREV_RELEASE_TAG: ${{ needs.check.outputs.prev_release_tag }}
@@ -424,7 +456,7 @@ jobs:
             echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook)"
             echo "- **Stealth**: SuSFS (\`${SUSFS_BRANCH}\` @ \`${SUSFS_SHA}\`)"
             [ "$ENABLE_STEALTH_HARDENING" = "true" ] && echo "- **Stealth Hardening**: Unicode bypass fix + hidden ADB/JDWP sockets + scrubbed \`/proc/config.gz\`"
-            [ "$ENABLE_NOMOUNT" = "true" ] && echo "- **Mountless VFS**: NoMount (\`dev\`)"
+            [ "$ENABLE_NOMOUNT" = "true" ] && echo "- **Mountless VFS**: NoMount (\`dev\` @ \`${NOMOUNT_SHORT_SHA:-dev}\`${NOMOUNT_ZIP_NAME:+, matching metamodule \`${NOMOUNT_ZIP_NAME}\` included})"
             [ "$ENABLE_BBG" = "true" ] && echo "- **Partition Protection**: Baseband Guard (BBG LSM)"
             [ "$ENABLE_NTSYNC" = "true" ] && echo "- **Gaming**: NTSync backport (\`/dev/ntsync\`)"
             [ "$ENABLE_DROIDSPACES" = "true" ] && echo "- **Containers**: Droidspaces (KABI-safe SYSVIPC + non-root \`USER_NS\` guard + PID/IPC namespaces)"

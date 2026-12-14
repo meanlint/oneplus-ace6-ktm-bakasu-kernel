@@ -14,6 +14,7 @@ LOCALVERSION_STR="${LOCALVERSION_STR:-}"
 UPSTREAM_DEFCONFIGS="${UPSTREAM_DEFCONFIGS:-gki_defconfig vendor/sun_perf.config vendor/oplus/sun_perf.config}"
 BAKASU_REF="${BAKASU_REF:-main}"
 SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android15-6.6}"
+NOMOUNT_REF="${NOMOUNT_REF:-dev}"
 ENABLE_KPM="${ENABLE_KPM:-false}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_DROIDSPACES="${ENABLE_DROIDSPACES:-true}"
@@ -101,9 +102,10 @@ if [ "$ENABLE_NTSYNC" = "true" ]; then
 fi
 
 if [ "$ENABLE_NOMOUNT" = "true" ]; then
-  echo "=== [7/12] Integrating NoMount (mountless VFS redirection) ==="
-  curl -fLSs "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh" | bash -s dev
+  echo "=== [7/12] Integrating NoMount (${NOMOUNT_REF}, mountless VFS redirection) ==="
+  curl -fLSs "https://raw.githubusercontent.com/maxsteeel/nomount/${NOMOUNT_REF}/kernel/setup.sh" | bash -s -- "$NOMOUNT_REF"
   test -L "fs/nomount" || { echo "ERROR: fs/nomount symlink missing!"; exit 1; }
+  git -C "NoMount" log -1 --oneline
   check_rejects "NoMount"
 fi
 

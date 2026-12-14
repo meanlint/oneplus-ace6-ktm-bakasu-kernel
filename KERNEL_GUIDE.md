@@ -28,6 +28,7 @@
 ├── anykernel/anykernel.sh             # AnyKernel3 刷机脚本（仅替换 boot 内 Image，保留原 dtb 与 header v4）
 ├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、由上游 defconfig 片段合成并应用 Kconfig
 ├── scripts/integrate_amneziawg.sh     # 将 AmneziaWG 符号/slab 隔离后内置集成（与 WireGuard 共存）
+├── scripts/build_nomount_module.sh    # 用内核同 commit 的 NoMount 源码通过 zig cc 编译配套 arm64 元模块 ZIP
 ├── scripts/check_kabi.sh              # 提取 vmlinux 导出符号 CRC 并与上次 Release 基线自动比对门禁
 ├── scripts/check_upstream.sh          # 巡检 LineageOS sm8750 与各上游组件最新 commit 并比对上次 Release 状态
 ├── README.md                          # 面向用户的英文默认说明与刷机指南
@@ -62,7 +63,7 @@
 6. **NTSync 反向移植**（`https://github.com/WildKernels/kernel_patches`）
    * 按序打 `common/ntsync/ntsync_compat_android15-6.6.patch` 与 `common/ntsync/ntsync_base.patch`，开启 `CONFIG_NTSYNC=y`。
 7. **NoMount**（`https://github.com/maxsteeel/nomount`，`dev` 分支）
-   * 方式：官方 `kernel/setup.sh dev`（建立 `fs/nomount` 软链接并注入 VFS 钩子），开启 `CONFIG_NOMOUNT=y`。
+   * 方式：巡检阶段锁定 `dev` 最新 commit，通过官方 `kernel/setup.sh <commit>` 建立 `fs/nomount` 软链接并注入 VFS 钩子，开启 `CONFIG_NOMOUNT=y`；打包阶段由 `scripts/build_nomount_module.sh` 从同一个 `sm8750/NoMount` 检出用 Zig (`zig cc`) 静态编译 `nm-arm64` / `lkmloader-arm64` 并产出配套 `NoMount-*-arm64.zip` 随 Release 一同发布。
 8. **经审计的 Oryon / 功耗 / F2FS / 硬件加密微优化**（`WildKernels/kernel_patches` + Kconfig + Clang 20）：
    * 补丁：`avoid_extra_s2idle_wake_attempts.patch`、`minimise_wakeup_time.patch`、`reduce_freeze_timeout.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`、`f2fs_enlarge_min_fsync_blocks.patch`、`reduce_gc_thread_sleep_time.patch`；
    * Kconfig：`KFENCE_DEFERRABLE`、`RCU_NOCB_CPU_DEFAULT_ALL` + `RCU_LAZY`（关闭 `RCU_LAZY_DEFAULT_OFF`）、`WQ_POWER_EFFICIENT_DEFAULT`、`CRYPTO_AES_ARM64_CE_CCM`、`CRYPTO_SHA3_ARM64`；
@@ -160,7 +161,7 @@ gh run view <RUN_ID> --log-failed
 
 ### 5.4 自动定期巡检与上游同步机制
 `.github/workflows/build.yml` 已配置每周一次的定时巡检（`cron: "0 20 * * 0"`，即北京时间每周一 04:00），通过 `scripts/check_upstream.sh` 实现“有实质更新才编译发版”：
-* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像的上游组件路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
+* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像与配套元模块的上游组件路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`、`userspace/`、`module/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
 * **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化（包括上游内核新提交）则自动拉取最新上游源码、实时合成上游 defconfig 并编译发布新 Release，在 Release Notes 附上各组件 diff 链接；
 * **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
 * **CI 加速与现代化**：工作流已接入 `ccache`（`CC="ccache clang"` + `actions/cache@v6` 持久化），并将所有 GitHub Actions 升级至 Node 24 原生大版本（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）。
@@ -170,7 +171,7 @@ gh run view <RUN_ID> --log-failed
 ---
 
 ## 6. 后续可扩展方向（Roadmap）
-1. **自动打包同 Commit 配套的 `NoMount` 元模块 ZIP**：在 `build.yml` 中引入 Zig 编译步骤，将内核集成的同一个 `maxsteeel/nomount` commit 编译成配套 `NoMount-<sha>.zip` 直接随内核一起上传到 Release，彻底杜绝内核与元模块版本错位。
+1. ~~**自动打包同 Commit 配套的 `NoMount` 元模块 ZIP**~~（已完成）：在 `build.yml` 中引入缓存的官方 Zig (`0.17.1`) 工具链与 `scripts/build_nomount_module.sh`，将内核集成的同一个 `maxsteeel/nomount` commit 编译成配套 `NoMount-*-arm64.zip` 直接随内核一起上传到 Release，彻底杜绝内核与元模块版本错位。
 2. ~~**支持 BakaSU `dev`（`uapi = 7`）无缝切换**~~（已完成）：`scripts/apply_susfs.sh` 已按 `BAKASU_REF` 动态拉取对应分支的 `setup.sh`。
 3. ~~**动态读取 `KERNELVERSION`**~~（已完成）：`build.yml` 已自动从 `sm8750/Makefile` 读取 `VERSION.PATCHLEVEL.SUBLEVEL`。
 4. **实验性分支**：测试 `lz4kd` 或集成到自建 YAAP（纯 AOSP 无 LineageOS 痕迹）ROM；已审计排除不支持 6.6 且破坏 `pglist_data` KABI 的 `kcompressd`、含非法内核 NEON 指令的 `optimise_memcmp.patch` 以及与无线 ADB 冲突的 `usbadb-gate`。

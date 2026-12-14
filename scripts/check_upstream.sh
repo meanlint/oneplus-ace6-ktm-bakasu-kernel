@@ -120,8 +120,17 @@ assert_sha "BakaSU (kernel/)" "$BAKASU_KERNEL_SHA"
 SUSFS_SHA=$(git_ref_sha "https://gitlab.com/simonpunk/susfs4ksu.git" "refs/heads/${SUSFS_BRANCH}")
 assert_sha "SuSFS (${SUSFS_BRANCH})" "$SUSFS_SHA"
 
+NOMOUNT_COMMIT=$(git_ref_sha "https://github.com/maxsteeel/nomount.git" "refs/heads/${NOMOUNT_BRANCH}")
+assert_sha "NoMount (${NOMOUNT_BRANCH})" "$NOMOUNT_COMMIT"
+
 NOMOUNT_KERNEL_SHA=$(github_path_sha "maxsteeel/nomount" "kernel" "$NOMOUNT_BRANCH")
 assert_sha "NoMount (kernel/)" "$NOMOUNT_KERNEL_SHA"
+
+NOMOUNT_USERSPACE_SHA=$(github_path_sha "maxsteeel/nomount" "userspace" "$NOMOUNT_BRANCH")
+assert_sha "NoMount (userspace/)" "$NOMOUNT_USERSPACE_SHA"
+
+NOMOUNT_MODULE_SHA=$(github_path_sha "maxsteeel/nomount" "module" "$NOMOUNT_BRANCH")
+assert_sha "NoMount (module/)" "$NOMOUNT_MODULE_SHA"
 
 BBG_SHA=$(git_ref_sha "https://github.com/vc-teahouse/Baseband-guard.git" "HEAD")
 assert_sha "Baseband Guard" "$BBG_SHA"
@@ -178,6 +187,8 @@ KERNEL_COMMIT=${KERNEL_COMMIT}
 BAKASU_KERNEL_SHA=${BAKASU_KERNEL_SHA}
 SUSFS_SHA=${SUSFS_SHA}
 NOMOUNT_KERNEL_SHA=${NOMOUNT_KERNEL_SHA}
+NOMOUNT_USERSPACE_SHA=${NOMOUNT_USERSPACE_SHA}
+NOMOUNT_MODULE_SHA=${NOMOUNT_MODULE_SHA}
 BBG_SHA=${BBG_SHA}
 NTSYNC_SHA=${NTSYNC_SHA}
 DROIDSPACES_KABI_SHA=${DROIDSPACES_KABI_SHA}
@@ -261,6 +272,8 @@ else
   compare_component "BAKASU_KERNEL_SHA" "BakaSU (\`kernel/\`)" "$BAKASU_KERNEL_SHA" "https://github.com/Baka-SU/BakaSU/compare"
   compare_component "SUSFS_SHA" "SuSFS (\`${SUSFS_BRANCH}\`)" "$SUSFS_SHA" "https://gitlab.com/simonpunk/susfs4ksu/-/compare"
   compare_component "NOMOUNT_KERNEL_SHA" "NoMount (\`kernel/\`)" "$NOMOUNT_KERNEL_SHA" "https://github.com/maxsteeel/nomount/compare"
+  compare_component "NOMOUNT_USERSPACE_SHA" "NoMount (\`userspace/\`)" "$NOMOUNT_USERSPACE_SHA" "https://github.com/maxsteeel/nomount/compare"
+  compare_component "NOMOUNT_MODULE_SHA" "NoMount (\`module/\`)" "$NOMOUNT_MODULE_SHA" "https://github.com/maxsteeel/nomount/compare"
   compare_component "BBG_SHA" "Baseband Guard" "$BBG_SHA" "https://github.com/vc-teahouse/Baseband-guard/compare"
   compare_component "NTSYNC_SHA" "NTSync (\`common/ntsync\`)" "$NTSYNC_SHA" "https://github.com/WildKernels/kernel_patches/compare"
   compare_component "DROIDSPACES_KABI_SHA" "Droidspaces SYSVIPC KABI" "$DROIDSPACES_KABI_SHA" "https://github.com/ravindu644/Droidspaces-OSS/compare"
@@ -297,6 +310,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "should_build=${SHOULD_BUILD}"
     echo "has_changes=${HAS_CHANGES}"
     echo "resolved_kernel_commit=${KERNEL_COMMIT}"
+    echo "resolved_nomount_commit=${NOMOUNT_COMMIT}"
     echo "prev_release_tag=${PREV_RELEASE_TAG}"
     echo "upstream_state_b64=${STATE_B64}"
     echo "changes_md_b64=${CHANGES_B64}"

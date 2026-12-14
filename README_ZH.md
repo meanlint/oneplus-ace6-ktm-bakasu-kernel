@@ -12,7 +12,7 @@
 | :--- | :--- | :--- |
 | **Root 与隐蔽** | **BakaSU (`main`)** | 内核内置（Built-in），SUSFS Inline Hook，自带图形化 SuSFS 管理界面，默认关闭 `KSU_DEBUG` / `KPM` 以最小化暴露面 |
 | **Root 与隐蔽** | **SuSFS (`gki-android15-6.6`) + 隐蔽加固** | 完整启用 `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`，叠加 **Unicode 绕过修复**、**隐藏 ADB/JDWP 调试套接字**与 **`/proc/config.gz` 敏感项擦除** |
-| **无挂载重定向** | **NoMount (`dev`)** | 内核 VFS 层路径重定向，减少或消除传统 OverlayFS / Magic Mount 产生的 `Mount Gap` |
+| **无挂载重定向** | **NoMount (`dev`) + 同版本配套元模块** | 内核 VFS 层路径重定向，减少或消除传统 OverlayFS / Magic Mount 产生的 `Mount Gap`；CI 自动用同一 commit 编译配套 `NoMount-*-arm64.zip` 元模块并随内核 Release 一同发布 |
 | **分区防砖保护** | **Baseband Guard (BBG)** | 基于 Linux Security Module (LSM)，拦截对 `modem` / `baseband` / `persist` / `efs` 等关键分区的未授权写入 |
 | **PC 游戏模拟** | **NTSync** | Linux 6.14 `/dev/ntsync` 反向移植，给 Winlator / Wine / Box64 提供内核级同步加速 |
 | **原生 Linux 容器** | **Droidspaces 支持** | 启用 `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET` 等，打入 **`SYSVIPC` KABI 保护补丁**与 **非 Root `USER_NS` 权限隔离补丁** |
@@ -32,6 +32,7 @@
 3. **刷入方式**：
    * 推荐在系统内使用 **ReKernelFlasher**（或 HorizonKernelFlasher）先备份原 `boot`，再直接刷入 `AnyKernel3-*.zip`（刷机包已内置 64 位 `arm64-tools` 并锁定 `BLOCK=boot;`，仅替换 `boot` 中的 `Image`，自动保留原 `dtb` 与 boot header v4）；
    * 或将原 `boot.img` 解包替换 `Image` 重打包后，在电脑上先用 `fastboot boot new_boot.img` 临时启动测试 Wi-Fi、信号、指纹、触控正常再正式刷入。
+4. **配套安装 NoMount 元模块**：刷入新内核重启后，在 BakaSU 管理器中直接刷入同一个 Release 附带的 `NoMount-*-arm64.zip`，确保用户态 `nm` CLI / WebUI 与内核内置 NoMount 驱动处于完全一致的 commit。
 
 ## LineageOS / Project Infinity X 推荐 SuSFS 隐藏路径
 进入 BakaSU 管理器内置的 **SuSFS** 页面，可在 **Path (`sus_path`)** / **Map (`sus_map`)** 中按需添加：

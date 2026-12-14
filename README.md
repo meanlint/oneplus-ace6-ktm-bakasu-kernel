@@ -12,7 +12,7 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 | :--- | :--- | :--- |
 | **Root & Stealth** | **BakaSU (`main`)** | Built-in (`CONFIG_KSU=y`) with SUSFS Inline Hook and built-in SuSFS GUI in BakaSU Manager; `KSU_DEBUG` and `KPM` disabled by default for minimal attack surface |
 | **Root & Stealth** | **SuSFS (`gki-android15-6.6`) + Stealth Hardening** | Full SuSFS suite (`sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`) plus **Unicode bypass fix**, **hidden ADB/JDWP sockets** for app UIDs, and **scrubbed `/proc/config.gz`** |
-| **Mountless VFS** | **NoMount (`dev`)** | Kernel VFS path redirection to minimize or eliminate `Mount Gap` artifacts from OverlayFS / Magic Mount |
+| **Mountless VFS** | **NoMount (`dev`) + Matching Metamodule** | Kernel VFS path redirection to minimize or eliminate `Mount Gap` artifacts from OverlayFS / Magic Mount; CI compiles and attaches the exact same-commit `NoMount-*-arm64.zip` metamodule alongside the kernel Release |
 | **Partition Guard** | **Baseband Guard (BBG)** | LSM-based protection blocking unauthorized writes to critical partitions (`modem` / `baseband` / `persist` / `efs`) |
 | **PC Emulation** | **NTSync** | Backported Linux 6.14 `/dev/ntsync` primitive for Winlator / Wine / Box64 synchronization acceleration |
 | **Linux Containers** | **Droidspaces Support** | Enables `PID_NS` / `USER_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `BINFMT_MISC` / `MACVLAN` / `IP_SET`, paired with the **`SYSVIPC` KABI padding patch** and **non-root `USER_NS` guard** |
@@ -27,7 +27,7 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 * **Pure (`v6.6.144-20261212-0308`)**: Minimal baseline containing only BakaSU + SuSFS.
 * **Custom & Weekly Auto-Sync**:
   * Trigger **Run workflow** in GitHub Actions anytime to toggle individual features freely (accelerated by `ccache`).
-  * A weekly scheduled check monitors `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0` HEAD) alongside all kernel-relevant upstream component paths (`BakaSU/kernel`, `SuSFS`, `NoMount/kernel`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`, and `WildKernels/kernel_patches`) and automatically builds and publishes a new `Full` Release **only when actual changes land** (you can also pin a specific `kernel_commit` manually when dispatching a build).
+  * A weekly scheduled check monitors `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0` HEAD) alongside all kernel-relevant upstream component paths (`BakaSU/kernel`, `SuSFS`, `NoMount/{kernel,userspace,module}`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`, and `WildKernels/kernel_patches`) and automatically builds and publishes a new `Full` Release (with its matching `NoMount-*-arm64.zip` metamodule) **only when actual changes land** (you can also pin a specific `kernel_commit` manually when dispatching a build).
 
 ## Flashing Guide (Read Before Flashing)
 
@@ -36,6 +36,7 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 3. **How to flash**:
    * **On-device (recommended)**: Use **ReKernelFlasher** (or HorizonKernelFlasher) to back up `boot` and flash `AnyKernel3-*.zip` directly. The AnyKernel3 package bundles **64-bit `arm64-tools`** (required for 64-bit-only Snapdragon 8 Elite `SM8750`) and explicitly targets `BLOCK=boot;` (avoiding the 8 MB GKI 2.0 `init_boot` partition), replacing only `Image` while preserving your original DTB and boot header v4.
    * **Via PC (`fastboot boot` dry-run)**: Alternatively, unpack your stock `boot.img`, replace `Image`, repack, and test with `fastboot boot new_boot.img` to verify Wi-Fi, cellular, fingerprint, and touch before flashing permanently.
+4. **Install matching NoMount metamodule**: After booting the new kernel, install the companion `NoMount-*-arm64.zip` from the same Release in BakaSU Manager so the `nm` CLI and WebUI match the built-in NoMount kernel driver at the exact same commit.
 
 ## Recommended SuSFS Hide Paths (LineageOS / Project Infinity X)
 
