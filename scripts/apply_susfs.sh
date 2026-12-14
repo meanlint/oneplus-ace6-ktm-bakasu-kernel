@@ -25,8 +25,12 @@ ENABLE_STEALTH_HARDENING="${ENABLE_STEALTH_HARDENING:-true}"
 ENABLE_PERF_TWEAKS="${ENABLE_PERF_TWEAKS:-true}"
 ENABLE_AMNEZIAWG="${ENABLE_AMNEZIAWG:-true}"
 ENABLE_ZSTD_157="${ENABLE_ZSTD_157:-true}"
+ENABLE_BBR3="${ENABLE_BBR3:-true}"
+ENABLE_ADIOS="${ENABLE_ADIOS:-true}"
+ENABLE_BORE="${ENABLE_BORE:-true}"
 AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
 ZSTD_DIR="${ZSTD_DIR:-}"
+BOUTEILLE_PATCHES_DIR="${BOUTEILLE_PATCHES_DIR:-}"
 
 cd "$KERNEL_DIR"
 
@@ -66,16 +70,16 @@ apply_patch() {
   fi
 }
 
-echo "=== [1/12] Integrating BakaSU (${BAKASU_REF}) ==="
+echo "=== [1/15] Integrating BakaSU (${BAKASU_REF}) ==="
 curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/${BAKASU_REF}/kernel/setup.sh" | bash -s -- "$BAKASU_REF"
 
-echo "=== [2/12] Applying SuSFS (${SUSFS_BRANCH}) ==="
+echo "=== [2/15] Applying SuSFS (${SUSFS_BRANCH}) ==="
 cp -v "$SUSFS_DIR"/kernel_patches/fs/* ./fs/
 cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* ./include/linux/
 apply_patch "SuSFS" "$SUSFS_DIR/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
 
 if [ "$ENABLE_STEALTH_HARDENING" = "true" ]; then
-  echo "=== [3/12] Applying stealth & security hardening patches (Unicode, ADB/JDWP sockets, fake_config) ==="
+  echo "=== [3/15] Applying stealth & security hardening patches (Unicode, ADB/JDWP sockets, fake_config) ==="
   apply_patch "Unicode bypass fix" "$KERNEL_PATCHES_DIR/common/unicode_bypass_fix_6.1+.patch"
   apply_patch "Hide ADB/JDWP sockets" "$KERNEL_PATCHES_DIR/common/hide_adb_jdwp_sockets.patch"
   # SuSFS v2.4.0 changed the prologue of susfs_is_inode_sus_path(); patch --fuzz=3
@@ -169,27 +173,27 @@ PYEOF
 fi
 
 if [ "$ENABLE_BBG" = "true" ]; then
-  echo "=== [4/12] Integrating Baseband Guard (BBG) ==="
+  echo "=== [4/15] Integrating Baseband Guard (BBG) ==="
   curl -fLSs "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh" | bash
   sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
   grep -n "baseband_guard" security/Kconfig
 fi
 
 if [ "$ENABLE_DROIDSPACES" = "true" ]; then
-  echo "=== [5/12] Applying Droidspaces SYSVIPC KABI & USER_NS non-root guard ==="
+  echo "=== [5/15] Applying Droidspaces SYSVIPC KABI & USER_NS non-root guard ==="
   DS_PATCH="$DROIDSPACES_DIR/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
   apply_patch "Droidspaces SYSVIPC KABI" "$DS_PATCH"
   apply_patch "Guard USER_NS for non-root" "$KERNEL_PATCHES_DIR/common/droidspaces/0001-Guard-USER_NS-for-non-root-users.patch"
 fi
 
 if [ "$ENABLE_NTSYNC" = "true" ]; then
-  echo "=== [6/12] Applying NTSync backport (android15-6.6) ==="
+  echo "=== [6/15] Applying NTSync backport (android15-6.6) ==="
   apply_patch "NTSync compat" "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_compat_android15-6.6.patch"
   apply_patch "NTSync base" "$KERNEL_PATCHES_DIR/common/ntsync/ntsync_base.patch"
 fi
 
 if [ "$ENABLE_NOMOUNT" = "true" ]; then
-  echo "=== [7/12] Integrating NoMount (${NOMOUNT_REF}, mountless VFS redirection) ==="
+  echo "=== [7/15] Integrating NoMount (${NOMOUNT_REF}, mountless VFS redirection) ==="
   curl -fLSs "https://raw.githubusercontent.com/maxsteeel/nomount/${NOMOUNT_REF}/kernel/setup.sh" | bash -s -- "$NOMOUNT_REF"
   test -L "fs/nomount" || { echo "ERROR: fs/nomount symlink missing!"; exit 1; }
   git -C "NoMount" log -1 --oneline
@@ -197,7 +201,7 @@ if [ "$ENABLE_NOMOUNT" = "true" ]; then
 fi
 
 if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then
-  echo "=== [8/12] Applying audited ARM64 / power / s2idle / F2FS micro-optimizations ==="
+  echo "=== [8/15] Applying audited ARM64 / power / s2idle / F2FS micro-optimizations ==="
   apply_patch "Avoid extra s2idle wake attempts" "$KERNEL_PATCHES_DIR/common/avoid_extra_s2idle_wake_attempts.patch"
   apply_patch "Alarmtimer minimize wakeup time" "$KERNEL_PATCHES_DIR/common/minimise_wakeup_time.patch"
   apply_patch "PM freezer 1s timeout" "$KERNEL_PATCHES_DIR/common/reduce_freeze_timeout.patch"
@@ -208,7 +212,7 @@ if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then
 fi
 
 if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
-  echo "=== [9/12] Integrating AmneziaWG (in-tree built-in alongside WireGuard) ==="
+  echo "=== [9/15] Integrating AmneziaWG (in-tree built-in alongside WireGuard) ==="
   if [ -z "$AMNEZIAWG_DIR" ] || [ ! -d "$AMNEZIAWG_DIR" ]; then
     echo "ERROR: ENABLE_AMNEZIAWG=true requires AMNEZIAWG_DIR to be set!" >&2
     exit 1
@@ -217,7 +221,7 @@ if [ "$ENABLE_AMNEZIAWG" = "true" ]; then
 fi
 
 if [ "$ENABLE_ZSTD_157" = "true" ]; then
-  echo "=== [10/12] Upgrading in-tree lib/zstd to v1.5.7 ==="
+  echo "=== [10/15] Upgrading in-tree lib/zstd to v1.5.7 ==="
   if [ -z "$ZSTD_DIR" ] || [ ! -d "$ZSTD_DIR/contrib/linux-kernel" ]; then
     echo "ERROR: ENABLE_ZSTD_157=true requires ZSTD_DIR to be set!" >&2
     exit 1
@@ -230,15 +234,117 @@ if [ "$ENABLE_ZSTD_157" = "true" ]; then
   grep -m1 "ZSTD_VERSION_RELEASE" include/linux/zstd_lib.h || true
 fi
 
-echo "=== [11/12] Committing patched source tree (keeps worktree clean, prevents -dirty) ==="
+if [ "$ENABLE_BBR3" = "true" ]; then
+  echo "=== [11/15] Applying KMI-safe BBRv3 + per-socket ctx ownership hardening ==="
+  if [ -z "$BOUTEILLE_PATCHES_DIR" ] || [ ! -d "$BOUTEILLE_PATCHES_DIR/common/bbrv3" ]; then
+    echo "ERROR: ENABLE_BBR3=true requires BOUTEILLE_PATCHES_DIR to be set!" >&2
+    exit 1
+  fi
+  apply_patch "BBRv3 android15-6.6" "$BOUTEILLE_PATCHES_DIR/common/bbrv3/0001-net-tcp-backport-BBRv3-to-android15-6.6.patch"
+  apply_patch "BBRv3 per-socket ctx ownership" "$BOUTEILLE_PATCHES_DIR/common/bbrv3/0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch"
+  test -f "net/ipv4/tcp_bbr3.c" || { echo "ERROR: net/ipv4/tcp_bbr3.c missing after BBRv3 patch!"; exit 1; }
+fi
+
+if [ "$ENABLE_ADIOS" = "true" ]; then
+  echo "=== [12/15] Applying ADIOS adaptive deadline I/O scheduler (6.6) ==="
+  if [ -z "$BOUTEILLE_PATCHES_DIR" ] || [ ! -f "$BOUTEILLE_PATCHES_DIR/experimental/adios_ioscheduler_6.6.patch" ]; then
+    echo "ERROR: ENABLE_ADIOS=true requires BOUTEILLE_PATCHES_DIR/experimental/adios_ioscheduler_6.6.patch!" >&2
+    exit 1
+  fi
+  apply_patch "ADIOS I/O scheduler" "$BOUTEILLE_PATCHES_DIR/experimental/adios_ioscheduler_6.6.patch"
+  test -f "block/adios.c" || { echo "ERROR: block/adios.c missing after ADIOS patch!"; exit 1; }
+fi
+
+if [ "$ENABLE_BORE" = "true" ]; then
+  echo "=== [13/15] Applying KMI-safe BORE 5.9.6 CPU scheduler (EEVDF, 6.6) ==="
+  if [ -z "$BOUTEILLE_PATCHES_DIR" ] || [ ! -f "$BOUTEILLE_PATCHES_DIR/experimental/bore_6.6.patch" ]; then
+    echo "ERROR: ENABLE_BORE=true requires BOUTEILLE_PATCHES_DIR/experimental/bore_6.6.patch!" >&2
+    exit 1
+  fi
+  # Normalize OnePlus 750us base_slice to GKI canon 700us if present (no-op on LineageOS sm8750)
+  sed -i 's/750000ULL/700000ULL/g; s/0\.75 msec/0.70 msec/g' kernel/sched/fair.c
+  rc=0
+  patch -p1 --batch --forward --ignore-whitespace --fuzz=3 < "$BOUTEILLE_PATCHES_DIR/experimental/bore_6.6.patch" || rc=$?
+  check_rejects "BORE 5.9.6"
+  if [ "$rc" -ne 0 ]; then
+    echo "!!! Patch failed (exit ${rc}) during [BORE 5.9.6] !!!"
+    exit "$rc"
+  fi
+  find . -name '*.orig' -not -path './.git/*' -delete
+
+  # Track sysctl_sched_base_slice inside set_protect_slice() if present
+  if grep -q 'u64 slice = normalized_sysctl_sched_base_slice;' kernel/sched/fair.c; then
+    sed -i -E 's/^([[:space:]]*)u64 slice = normalized_sysctl_sched_base_slice;/\1u64 slice = sysctl_sched_base_slice;/' kernel/sched/fair.c
+    grep -q 'u64 slice = sysctl_sched_base_slice;' kernel/sched/fair.c \
+      || { echo "ERROR: BORE set_protect_slice transform failed!"; exit 1; }
+    echo "Applied BORE set_protect_slice() transform in kernel/sched/fair.c"
+  fi
+
+  # Anchored insert #1: dequeue_task_fair BORE restart_burst block (pulled out of patch to prevent fuzz misplacement)
+  DEQ_CNT=$(grep -c 'util_est_dequeue(&rq->cfs, p);' kernel/sched/fair.c)
+  [ "$DEQ_CNT" = "1" ] || { echo "ERROR: BORE dequeue anchor not unique in fair.c (${DEQ_CNT} matches)"; exit 1; }
+  if ! awk '/util_est_dequeue\(&rq->cfs, p\);/{getline; if ($0 ~ /^#ifdef CONFIG_SCHED_BORE/) f=1} END{exit !f}' kernel/sched/fair.c; then
+    awk '
+      /util_est_dequeue\(&rq->cfs, p\);/ && !ins {
+        print
+        print "#ifdef CONFIG_SCHED_BORE"
+        print "\tif (task_sleep) {"
+        print "\t\tcfs_rq = cfs_rq_of(se);"
+        print "\t\tif (cfs_rq->curr == se)"
+        print "\t\t\tupdate_curr(cfs_rq);"
+        print "\t\trestart_burst(se);"
+        print "\t}"
+        print "#endif // CONFIG_SCHED_BORE"
+        ins=1; next
+      }
+      {print}
+    ' kernel/sched/fair.c > kernel/sched/fair.c.new && mv kernel/sched/fair.c.new kernel/sched/fair.c
+  fi
+  awk -v pat='restart_burst(se);' -v what='BORE dequeue_task_fair block' '
+    { line=$0; sub(/\/\/.*/,"",line)
+      if (!f && index($0,pat)>0) { f=1
+        if (d<=0) { printf("ERROR: %s at brace depth %d (file scope), line %d\n",what,d,NR); bad=1 }
+        else printf("Verified %s inside function at line %d (brace depth=%d)\n",what,NR,d) }
+      o=gsub(/\{/,"{",line); c=gsub(/\}/,"}",line); d+=o-c }
+    END{ if(!f){printf("ERROR: %s not found\n",what); exit 1} exit bad?1:0 }' kernel/sched/fair.c
+
+  # Anchored insert #2: sched_bore_init() in kernel/sched/core.c
+  WAIT_CNT=$(grep -c '^[[:space:]]*wait_bit_init();' kernel/sched/core.c)
+  [ "$WAIT_CNT" = "1" ] || { echo "ERROR: BORE wait_bit_init() anchor not unique in core.c (${WAIT_CNT} matches)"; exit 1; }
+  if ! grep -q 'sched_bore_init();' kernel/sched/core.c; then
+    awk '
+      /^[[:space:]]*wait_bit_init\(\);/ && !ins {
+        print "#ifdef CONFIG_SCHED_BORE"
+        print "\tsched_bore_init();"
+        print "#endif // CONFIG_SCHED_BORE"
+        print ""
+        ins=1
+      }
+      {print}
+    ' kernel/sched/core.c > kernel/sched/core.c.new && mv kernel/sched/core.c.new kernel/sched/core.c
+  fi
+  awk -v pat='sched_bore_init();' -v what='BORE sched_bore_init()' '
+    { line=$0; sub(/\/\/.*/,"",line)
+      if (!f && index($0,pat)>0 && $0 !~ /^[[:space:]]*(extern|void)/) { f=1
+        if (d<=0) { printf("ERROR: %s at brace depth %d (file scope), line %d\n",what,d,NR); bad=1 }
+        else printf("Verified %s inside sched_init() at line %d (brace depth=%d)\n",what,NR,d) }
+      o=gsub(/\{/,"{",line); c=gsub(/\}/,"}",line); d+=o-c }
+    END{ if(!f){printf("ERROR: %s not found\n",what); exit 1} exit bad?1:0 }' kernel/sched/core.c
+
+  test -f "kernel/sched/bore.c" || { echo "ERROR: kernel/sched/bore.c missing after BORE patch!"; exit 1; }
+  grep -q 'ANDROID_KABI_USE(1, struct sched_burst \*bore);' include/linux/sched.h \
+    || { echo "ERROR: BORE KABI slot ANDROID_KABI_USE missing in include/linux/sched.h!"; exit 1; }
+fi
+
+echo "=== [14/15] Committing patched source tree (keeps worktree clean, prevents -dirty) ==="
 mkdir -p .git/info
 grep -qxF '/out/' .git/info/exclude 2>/dev/null || echo '/out/' >> .git/info/exclude
 git config user.name "github-actions[bot]"
 git config user.email "github-actions[bot]@users.noreply.github.com"
 git add -A
-git commit -q -m "Integrate BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7" || true
+git commit -q -m "Integrate BakaSU + SuSFS + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7 + BBRv3 + ADIOS + BORE" || true
 
-echo "=== [12/12] Generating base .config and applying KABI-safe feature Kconfig ==="
+echo "=== [15/15] Generating base .config and applying KABI-safe feature Kconfig ==="
 mkdir -p out
 if [ "$BASE_DEFCONFIG" = "upstream" ] || [ -z "$BASE_DEFCONFIG" ]; then
   echo "Synthesizing base .config from upstream fragments: ${UPSTREAM_DEFCONFIGS}"
@@ -341,13 +447,37 @@ if [ "$ENABLE_NOMOUNT" = "true" ]; then
 fi
 
 if [ "$ENABLE_EXTRA_FS" = "true" ]; then
-  # Zero-KABI-impact filesystem & network queue additions
+  # Zero-KABI-impact filesystem & network queue/protocol additions
   scripts/config --file out/.config --enable NTFS3_FS
   scripts/config --file out/.config --enable NTFS3_LZX_XPRESS
   scripts/config --file out/.config --enable SQUASHFS
   scripts/config --file out/.config --enable SQUASHFS_XZ
   scripts/config --file out/.config --enable SQUASHFS_ZSTD
   scripts/config --file out/.config --enable NET_SCH_CAKE
+  scripts/config --file out/.config --enable NET_SCH_PIE
+  scripts/config --file out/.config --enable NET_SCH_FQ_PIE
+  scripts/config --file out/.config --enable NETFILTER_XT_TARGET_HL
+  scripts/config --file out/.config --enable IP_NF_TARGET_TTL
+  scripts/config --file out/.config --enable IP6_NF_TARGET_HL
+  scripts/config --file out/.config --enable TLS
+fi
+
+if [ "$ENABLE_BBR3" = "true" ]; then
+  scripts/config --file out/.config --enable TCP_CONG_BBR3
+  scripts/config --file out/.config --disable DEFAULT_CUBIC
+  scripts/config --file out/.config --disable DEFAULT_BBR
+  scripts/config --file out/.config --disable DEFAULT_RENO
+  scripts/config --file out/.config --enable DEFAULT_BBR3
+  scripts/config --file out/.config --set-str DEFAULT_TCP_CONG "bbr3"
+fi
+
+if [ "$ENABLE_ADIOS" = "true" ]; then
+  scripts/config --file out/.config --enable MQ_IOSCHED_ADIOS
+  scripts/config --file out/.config --enable MQ_IOSCHED_DEFAULT_ADIOS
+fi
+
+if [ "$ENABLE_BORE" = "true" ]; then
+  scripts/config --file out/.config --enable SCHED_BORE
 fi
 
 if [ "$ENABLE_PERF_TWEAKS" = "true" ]; then

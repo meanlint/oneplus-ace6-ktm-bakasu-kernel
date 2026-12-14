@@ -68,14 +68,20 @@
 8. **经审计的 Oryon / 功耗 / F2FS / 硬件加密微优化**（`WildKernels/kernel_patches` + Kconfig + Clang 20）：
    * 补丁：`avoid_extra_s2idle_wake_attempts.patch`、`minimise_wakeup_time.patch`、`reduce_freeze_timeout.patch`、`clear_page_16bytes_align.patch`、`f2fs_reduce_congestion.patch`、`f2fs_enlarge_min_fsync_blocks.patch`、`reduce_gc_thread_sleep_time.patch`；
    * Kconfig：`KFENCE_DEFERRABLE`、`RCU_NOCB_CPU_DEFAULT_ALL` + `RCU_LAZY`（关闭 `RCU_LAZY_DEFAULT_OFF`）、`WQ_POWER_EFFICIENT_DEFAULT`、`CRYPTO_AES_ARM64_CE_CCM`、`CRYPTO_SHA3_ARM64`；
-   * 编译调优：`KCFLAGS="-mtune=oryon-1"`（仅启用 Clang 20 Oryon 指令调度模型，不改 ISA 约束）。
-   * 已审计排除：破坏 `tcp_sock` KABI 的 `CONFIG_MPTCP`、Linux 6.6 / SuSFS v2.4.0 / BBG 上游已自带或过时的 `gki_ptrace` / `susfs_dentry_checks` / `bbg_fix_get_link`，以及含非法内核 NEON 的 `optimise_memcmp.patch`、`int_sqrt.patch`、`file_struct_8bytes_align.patch`、`add_timeout_wakelocks_globally.patch`。
+   * 编译调优：`KCFLAGS="-mtune=oryon-1 -mllvm -regalloc-enable-advisor=release"`（Clang 20 Oryon 指令调度 + **MLGO** 机器学习寄存器分配，经 16 活跃变量探针校验后自动启用）。
+   * 已审计排除：破坏 `tcp_sock` KABI 的 `CONFIG_MPTCP`、6.6 SM8750 会 bootloop 的 `AutoFDO`、缺少配套用户态策略的 `HMBIRD`/`sched_ext`、反向移植面过大的 `mTHP`、无用户态会暴露 `/dev/vpnhide_ctrl` 的 `VPNHide`，以及含非法内核 NEON 的 `optimise_memcmp.patch`、`int_sqrt.patch`、`file_struct_8bytes_align.patch`、`add_timeout_wakelocks_globally.patch`。
 9. **AmneziaWG 原生内置**（`https://github.com/amnezia-vpn/amneziawg-linux-kernel-module`）：
    * 由 `scripts/integrate_amneziawg.sh` 将内部 `wg_*` 符号、`allowedips_node`/`ratelimiter_entry` slab 名与 workqueue 名隔离为 `awg_*`，与 `CONFIG_WIREGUARD=y` 共存不冲突，开启 `CONFIG_AMNEZIAWG=y`。
 10. **`lib/zstd` 1.5.7 升级**（`https://github.com/facebook/zstd` `v1.5.7`）：
     * 通过官方 `contrib/linux-kernel` importer (`make import`) 将内核 `lib/zstd` 从 1.5.2 升级到 1.5.7（本机 `CRYPTO_ZSTD`/`F2FS_FS_ZSTD`/`SQUASHFS_ZSTD` 全内置）。
-11. **零 KABI 影响的附加文件系统/队列**：
-    * `CONFIG_NTFS3_FS=y`、`CONFIG_NTFS3_LZX_XPRESS=y`、`CONFIG_SQUASHFS=y`（含 `XZ`/`ZSTD`）、`CONFIG_NET_SCH_CAKE=y`。
+11. **KMI 安全版 Google BBRv3（默认 `bbr3`）**（`Bouteillepleine/kernel_patches/common/bbrv3`）：
+    * 打入 `0001-net-tcp-backport-BBRv3-to-android15-6.6.patch` 与 `0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch`（`tcp_sock` 仅复用 `unused:5` 中的 3 bit、`tcp_skb_cb` 复用原 16B 时间戳 union、`struct bbr3 *` 置于 `icsk_ca_priv[0]` 并绑定 `owner` 杜绝 `sk_clone_lock` 双重释放），开启 `CONFIG_TCP_CONG_BBR3=y` + `CONFIG_DEFAULT_BBR3=y`。
+12. **ADIOS 自适应块层 I/O 调度器**（`Bouteillepleine/kernel_patches/experimental/adios_ioscheduler_6.6.patch`）：
+    * 零头文件/零 KABI 改动，开启 `CONFIG_MQ_IOSCHED_ADIOS=y` + `CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y`（运行时可通过 `/sys/block/<dev>/queue/scheduler` 随时切换）。
+13. **KMI 安全版 BORE 5.9.6 CPU 调度器（EEVDF）**（`Bouteillepleine/kernel_patches/experimental/bore_6.6.patch`）：
+    * 利用 `struct sched_entity` 空闲的 `ANDROID_KABI_USE(1, struct sched_burst *bore)` 保持字节布局不变，并在 `apply_susfs.sh` 中补齐 `set_protect_slice`、`dequeue_task_fair`、`sched_bore_init()` 三个锚点插入与花括号层级强断言；运行时可通过 `/proc/sys/kernel/sched_bore`（`0`/`1`）热开关。
+14. **零 KABI 影响的附加文件系统/网络协议与队列**：
+    * `CONFIG_NTFS3_FS=y`、`CONFIG_NTFS3_LZX_XPRESS=y`、`CONFIG_SQUASHFS=y`（含 `XZ`/`ZSTD`）、`CONFIG_NET_SCH_CAKE=y`、`CONFIG_NET_SCH_FQ_PIE=y`、`CONFIG_IP_NF_TARGET_TTL=y`、`CONFIG_IP6_NF_TARGET_HL=y`、`CONFIG_TLS=y`（kTLS）。
 
 ---
 
@@ -162,7 +168,7 @@ gh run view <RUN_ID> --log-failed
 
 ### 5.4 自动定期巡检与上游同步机制
 `.github/workflows/build.yml` 已配置每周一次的定时巡检（`cron: "0 20 * * 0"`，即北京时间每周一 04:00），通过 `scripts/check_upstream.sh` 实现“有实质更新才编译发版”：
-* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像、配套元模块与官方管理器的上游组件路径——`BakaSU`（`kernel/` + 官方 `build-manager` 产物）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`、`userspace/`、`module/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因 README 或无关机型补丁触发无意义重编；
+* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像、配套元模块与官方管理器的上游组件路径——`BakaSU`（`kernel/` + 官方 `build-manager` 产物）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`、`userspace/`、`module/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件）、`WildKernels/kernel_patches`（`common/ntsync` + 11 个单文件补丁）以及 `Bouteillepleine/kernel_patches`（BBRv3 双补丁 + ADIOS 6.6 + BORE 6.6，均按 Git Blob SHA 精确比对），避免因 README 或无关机型补丁触发无意义重编；
 * **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化（包括上游内核新提交）则自动拉取最新上游源码、实时合成上游 defconfig 并编译发布新 Release，在 Release Notes 附上各组件 diff 链接；
 * **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
 * **CI 加速与现代化**：工作流已接入 `ccache`（`CC="ccache clang"` + `actions/cache@v6` 持久化），并将所有 GitHub Actions 升级至 Node 24 原生大版本（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）。

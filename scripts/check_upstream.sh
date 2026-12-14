@@ -72,22 +72,23 @@ read_state_val() {
   fi
 }
 
-fetch_wildkernels_tree() {
-  local out_file="$1"
+fetch_repo_tree() {
+  local repo="$1"
+  local out_file="$2"
   local attempt
   for attempt in 1 2 3; do
     if [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1; then
-      if gh api "repos/WildKernels/kernel_patches/git/trees/main?recursive=1" > "$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+      if gh api "repos/${repo}/git/trees/main?recursive=1" > "$out_file" 2>/dev/null && [ -s "$out_file" ]; then
         return 0
       fi
     else
-      if curl -fsSL --retry 2 "https://api.github.com/repos/WildKernels/kernel_patches/git/trees/main?recursive=1" > "$out_file" 2>/dev/null && [ -s "$out_file" ]; then
+      if curl -fsSL --retry 2 "https://api.github.com/repos/${repo}/git/trees/main?recursive=1" > "$out_file" 2>/dev/null && [ -s "$out_file" ]; then
         return 0
       fi
     fi
     sleep 3
   done
-  echo "ERROR: Failed to fetch WildKernels/kernel_patches git tree" >&2
+  echo "ERROR: Failed to fetch ${repo} git tree" >&2
   return 1
 }
 
@@ -167,10 +168,12 @@ AMNEZIAWG_SHA=$(github_path_sha "amnezia-vpn/amneziawg-linux-kernel-module" "src
 assert_sha "AmneziaWG (src/)" "$AMNEZIAWG_SHA"
 
 WILD_TREE_JSON=$(mktemp)
+BOUTEILLE_TREE_JSON=$(mktemp)
 PREV_STATE_FILE=$(mktemp)
-trap 'rm -f "$PREV_STATE_FILE" "$WILD_TREE_JSON"' EXIT
+trap 'rm -f "$PREV_STATE_FILE" "$WILD_TREE_JSON" "$BOUTEILLE_TREE_JSON"' EXIT
 
-fetch_wildkernels_tree "$WILD_TREE_JSON"
+fetch_repo_tree "WildKernels/kernel_patches" "$WILD_TREE_JSON"
+fetch_repo_tree "Bouteillepleine/kernel_patches" "$BOUTEILLE_TREE_JSON"
 WILD_UNICODE_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/unicode_bypass_fix_6.1+.patch")
 assert_sha "WildKernels unicode_bypass_fix_6.1+.patch" "$WILD_UNICODE_BLOB"
 
@@ -204,6 +207,18 @@ assert_sha "WildKernels f2fs_enlarge_min_fsync_blocks.patch" "$WILD_F2FS_FSYNC_B
 WILD_F2FS_GC_BLOB=$(wild_blob_sha "$WILD_TREE_JSON" "common/reduce_gc_thread_sleep_time.patch")
 assert_sha "WildKernels reduce_gc_thread_sleep_time.patch" "$WILD_F2FS_GC_BLOB"
 
+BOUTEILLE_BBR3_BLOB=$(wild_blob_sha "$BOUTEILLE_TREE_JSON" "common/bbrv3/0001-net-tcp-backport-BBRv3-to-android15-6.6.patch")
+assert_sha "Bouteillepleine BBRv3 6.6 patch" "$BOUTEILLE_BBR3_BLOB"
+
+BOUTEILLE_BBR3_CTX_BLOB=$(wild_blob_sha "$BOUTEILLE_TREE_JSON" "common/bbrv3/0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch")
+assert_sha "Bouteillepleine BBRv3 ctx ownership patch" "$BOUTEILLE_BBR3_CTX_BLOB"
+
+BOUTEILLE_ADIOS_BLOB=$(wild_blob_sha "$BOUTEILLE_TREE_JSON" "experimental/adios_ioscheduler_6.6.patch")
+assert_sha "Bouteillepleine ADIOS 6.6 patch" "$BOUTEILLE_ADIOS_BLOB"
+
+BOUTEILLE_BORE_BLOB=$(wild_blob_sha "$BOUTEILLE_TREE_JSON" "experimental/bore_6.6.patch")
+assert_sha "Bouteillepleine BORE 6.6 patch" "$BOUTEILLE_BORE_BLOB"
+
 cat > "$OUT_STATE_FILE" <<EOF
 KERNEL_COMMIT=${KERNEL_COMMIT}
 BAKASU_KERNEL_SHA=${BAKASU_KERNEL_SHA}
@@ -227,6 +242,10 @@ WILD_CLEAR_PAGE_BLOB=${WILD_CLEAR_PAGE_BLOB}
 WILD_F2FS_CONG_BLOB=${WILD_F2FS_CONG_BLOB}
 WILD_F2FS_FSYNC_BLOB=${WILD_F2FS_FSYNC_BLOB}
 WILD_F2FS_GC_BLOB=${WILD_F2FS_GC_BLOB}
+BOUTEILLE_BBR3_BLOB=${BOUTEILLE_BBR3_BLOB}
+BOUTEILLE_BBR3_CTX_BLOB=${BOUTEILLE_BBR3_CTX_BLOB}
+BOUTEILLE_ADIOS_BLOB=${BOUTEILLE_ADIOS_BLOB}
+BOUTEILLE_BORE_BLOB=${BOUTEILLE_BORE_BLOB}
 EOF
 
 echo "--- Current upstream state ---"
@@ -313,6 +332,10 @@ else
   compare_blob "WILD_F2FS_CONG_BLOB" "WildKernels \`f2fs_reduce_congestion.patch\`" "$WILD_F2FS_CONG_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/f2fs_reduce_congestion.patch"
   compare_blob "WILD_F2FS_FSYNC_BLOB" "WildKernels \`f2fs_enlarge_min_fsync_blocks.patch\`" "$WILD_F2FS_FSYNC_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/f2fs_enlarge_min_fsync_blocks.patch"
   compare_blob "WILD_F2FS_GC_BLOB" "WildKernels \`reduce_gc_thread_sleep_time.patch\`" "$WILD_F2FS_GC_BLOB" "https://github.com/WildKernels/kernel_patches/commits/main/common/reduce_gc_thread_sleep_time.patch"
+  compare_blob "BOUTEILLE_BBR3_BLOB" "BBRv3 \`android15-6.6\` patch" "$BOUTEILLE_BBR3_BLOB" "https://github.com/Bouteillepleine/kernel_patches/commits/main/common/bbrv3/0001-net-tcp-backport-BBRv3-to-android15-6.6.patch"
+  compare_blob "BOUTEILLE_BBR3_CTX_BLOB" "BBRv3 per-socket ctx ownership patch" "$BOUTEILLE_BBR3_CTX_BLOB" "https://github.com/Bouteillepleine/kernel_patches/commits/main/common/bbrv3/0003-net-tcp-bbr3-own-the-private-ctx-per-socket-5.10-6.6.patch"
+  compare_blob "BOUTEILLE_ADIOS_BLOB" "ADIOS I/O scheduler \`6.6\` patch" "$BOUTEILLE_ADIOS_BLOB" "https://github.com/Bouteillepleine/kernel_patches/commits/main/experimental/adios_ioscheduler_6.6.patch"
+  compare_blob "BOUTEILLE_BORE_BLOB" "BORE 5.9.6 \`6.6\` patch" "$BOUTEILLE_BORE_BLOB" "https://github.com/Bouteillepleine/kernel_patches/commits/main/experimental/bore_6.6.patch"
 fi
 
 if [ "$EVENT_NAME" = "schedule" ]; then
