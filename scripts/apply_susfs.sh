@@ -78,6 +78,93 @@ if [ "$ENABLE_STEALTH_HARDENING" = "true" ]; then
   echo "=== [3/12] Applying stealth & security hardening patches (Unicode, ADB/JDWP sockets, fake_config) ==="
   apply_patch "Unicode bypass fix" "$KERNEL_PATCHES_DIR/common/unicode_bypass_fix_6.1+.patch"
   apply_patch "Hide ADB/JDWP sockets" "$KERNEL_PATCHES_DIR/common/hide_adb_jdwp_sockets.patch"
+  # SuSFS v2.4.0 changed the prologue of susfs_is_inode_sus_path(); patch --fuzz=3
+  # can misplace the S_ISSOCK(adbd) block inside `if (!inode->i_mapping)` (dead code).
+  # Relocate it cleanly to top-level before `if (!inode->i_mapping)` and assert placement.
+  python3 - fs/susfs.c <<'PYEOF'
+import re, sys
+
+path = sys.argv[1]
+lines = open(path, encoding="utf-8").readlines()
+
+def find_func_bounds(src_lines):
+    start = None
+    for i, line in enumerate(src_lines):
+        if re.search(r'\bbool\s+susfs_is_inode_sus_path\s*\(\s*struct\s+inode\s*\*', line):
+            start = i
+            break
+    if start is None:
+        sys.exit("ERROR: susfs_is_inode_sus_path() not found in fs/susfs.c")
+    depth = 0
+    started = False
+    for i in range(start, len(src_lines)):
+        depth += src_lines[i].count("{") - src_lines[i].count("}")
+        if "{" in src_lines[i]:
+            started = True
+        if started and depth == 0:
+            return start, i
+    sys.exit("ERROR: Failed to find closing brace of susfs_is_inode_sus_path()")
+
+def analyze(src_lines):
+    fstart, fend = find_func_bounds(src_lines)
+    depth = 0
+    sock_hits = []
+    mapping_line = None
+    for i in range(fstart, fend + 1):
+        line = src_lines[i]
+        if "S_ISSOCK(inode->i_mode)" in line and "susfs_is_current_app_uid()" in line:
+            # Find matching closing brace of this if-block
+            bdepth = 0
+            bstarted = False
+            bend = None
+            for j in range(i, fend + 1):
+                bdepth += src_lines[j].count("{") - src_lines[j].count("}")
+                if "{" in src_lines[j]:
+                    bstarted = True
+                if bstarted and bdepth == 0:
+                    bend = j
+                    break
+            if bend is None:
+                sys.exit("ERROR: Unclosed S_ISSOCK block in susfs_is_inode_sus_path()")
+            sock_hits.append((i, bend, depth))
+        if mapping_line is None and re.search(r'if\s*\(\s*!inode->i_mapping\s*\)', line):
+            mapping_line = i
+        depth += line.count("{") - line.count("}")
+    return fstart, fend, sock_hits, mapping_line
+
+fstart, fend, sock_hits, mapping_line = analyze(lines)
+if len(sock_hits) != 1:
+    sys.exit(f"ERROR: Expected 1 S_ISSOCK(adbd) block in susfs_is_inode_sus_path(), found {len(sock_hits)}")
+
+s_start, s_end, s_depth = sock_hits[0]
+if s_depth != 1 or (mapping_line is not None and s_start > mapping_line):
+    print(f"Fixing misplaced S_ISSOCK(adbd) block in fs/susfs.c (was lines {s_start+1}-{s_end+1}, brace depth={s_depth}, i_mapping check at line {mapping_line+1 if mapping_line is not None else 'N/A'})")
+    block = lines[s_start:s_end + 1]
+    del lines[s_start:s_end + 1]
+    # Re-locate `if (!inode->i_mapping)` after deletion
+    fstart, fend, _, mapping_line = analyze(lines)
+    if mapping_line is None:
+        sys.exit("ERROR: Cannot find `if (!inode->i_mapping)` anchor in susfs_is_inode_sus_path()")
+    # Insert cleanly at top-level right before `if (!inode->i_mapping)`
+    insert_lines = block + (["\n"] if not block[-1].endswith("\n\n") else [])
+    lines[mapping_line:mapping_line] = insert_lines
+    with open(path, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+
+# Final strict verification after relocation
+lines = open(path, encoding="utf-8").readlines()
+fstart, fend, sock_hits, mapping_line = analyze(lines)
+assert len(sock_hits) == 1, f"Expected 1 S_ISSOCK block after fix, got {len(sock_hits)}"
+s_start, s_end, s_depth = sock_hits[0]
+if s_depth != 1:
+    sys.exit(f"ERROR: S_ISSOCK(adbd) block is NOT at top level of susfs_is_inode_sus_path() (depth={s_depth})!")
+if mapping_line is not None and s_start >= mapping_line:
+    sys.exit(f"ERROR: S_ISSOCK(adbd) block (line {s_start+1}) is NOT before `if (!inode->i_mapping)` (line {mapping_line+1})!")
+
+print(f"Verified fs/susfs.c susfs_is_inode_sus_path(): S_ISSOCK(adbd) active at top-level lines {s_start+1}-{s_end+1} (before i_mapping check at line {mapping_line+1 if mapping_line is not None else 'N/A'}).")
+for idx in range(fstart, min(fend + 1, (mapping_line or s_end) + 6)):
+    print(f"  {idx+1}: {lines[idx]}", end="")
+PYEOF
   apply_patch "Fake /proc/config.gz" "$KERNEL_PATCHES_DIR/common/fake_config.patch"
 fi
 
