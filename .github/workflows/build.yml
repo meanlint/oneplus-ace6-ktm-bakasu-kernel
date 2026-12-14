@@ -6,11 +6,11 @@ on:
       kernel_commit:
         description: "LineageOS/android_kernel_oneplus_sm8750 commit SHA (lineage-24.0)"
         required: false
-        default: "01ee97578159bc9cb2a60f559d20510ce33add6a"
+        default: "2d6daf0b052473a3967e57b2ac3de170656fefe9"
       localversion:
-        description: "Locked CONFIG_LOCALVERSION to match /vendor_dlkm vermagic"
+        description: "Override CONFIG_LOCALVERSION (blank/auto -> standard GKI: -android15-8-g<12-char-commit>)"
         required: false
-        default: "-4k-g01ee97578159"
+        default: ""
       bakasu_ref:
         description: "BakaSU branch/tag/commit"
         required: false
@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
         run: |
@@ -170,9 +170,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ccache-sm8750-${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}-${{ github.run_id }}
+          key: ccache-sm8750-${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}-${{ github.run_id }}
           restore-keys: |
-            ccache-sm8750-${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}-
+            ccache-sm8750-${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}-
 
       - name: Download AOSP Clang (r547379)
         if: steps.cache-clang.outputs.cache-hit != 'true'
@@ -184,7 +184,8 @@ jobs:
 
       - name: Clone kernel, sm8750-modules, SuSFS, kernel_patches, Droidspaces, AmneziaWG & zstd
         env:
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          LOCALVERSION_INPUT: ${{ inputs.localversion || '' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
           ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
           ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
@@ -204,8 +205,15 @@ jobs:
             exit 1
           fi
           KERNEL_VER="${KVER_MAJOR}.${KVER_PATCH}.${KVER_SUB}"
-          echo "Detected kernel version: ${KERNEL_VER}"
+          KERNEL_SHORT_SHA=$(git rev-parse --short=12 HEAD)
+          if [ -z "$LOCALVERSION_INPUT" ] || [ "$LOCALVERSION_INPUT" = "auto" ]; then
+            RESOLVED_LOCALVERSION="-android15-8-g${KERNEL_SHORT_SHA}"
+          else
+            RESOLVED_LOCALVERSION="$LOCALVERSION_INPUT"
+          fi
+          echo "Detected kernel version: ${KERNEL_VER}${RESOLVED_LOCALVERSION}"
           echo "KERNEL_VER=${KERNEL_VER}" >> "$GITHUB_ENV"
+          echo "RESOLVED_LOCALVERSION=${RESOLVED_LOCALVERSION}" >> "$GITHUB_ENV"
           cd "${{ github.workspace }}"
           git clone --depth 1 -b lineage-24.0 https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules.git sm8750-modules
           git clone --depth 1 -b "$SUSFS_BRANCH" https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu
@@ -222,7 +230,7 @@ jobs:
 
       - name: Apply BakaSU + SuSFS + Hardening + BBG + NoMount + NTSync + Droidspaces + AmneziaWG + zstd
         env:
-          LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
+          LOCALVERSION_STR: ${{ inputs.localversion || '' }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
           ENABLE_BBG: ${{ inputs.enable_bbg != false && 'true' || 'false' }}
@@ -291,8 +299,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
-          EXPECTED_VER: ${{ env.KERNEL_VER }}${{ inputs.localversion || '-4k-g01ee97578159' }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          LOCALVERSION_INPUT: ${{ inputs.localversion || '' }}
+          EXPECTED_VER: ${{ env.KERNEL_VER }}${{ env.RESOLVED_LOCALVERSION }}
           ENABLE_STEALTH_HARDENING: ${{ inputs.enable_stealth_hardening != false && 'true' || 'false' }}
           ENABLE_AMNEZIAWG: ${{ inputs.enable_amneziawg != false && 'true' || 'false' }}
           ALLOW_KABI_DRIFT: ${{ inputs.allow_kabi_drift == true && 'true' || 'false' }}
@@ -306,6 +315,13 @@ jobs:
           if ! echo "$LINUX_VER" | grep -qF "Linux version ${EXPECTED_VER} "; then
             echo "::error::Built kernel version does not match expected '${EXPECTED_VER}'!"
             exit 1
+          fi
+          if [ -z "$LOCALVERSION_INPUT" ] || [ "$LOCALVERSION_INPUT" = "auto" ]; then
+            if ! [[ "$EXPECTED_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+-android[0-9]+-[0-9]+-g[0-9a-f]{12}$ ]]; then
+              echo "::error::Expected standard Android GKI KMI version format (<w.x.y>-android<z>-<k>-g<12hex>), got '${EXPECTED_VER}'!"
+              exit 1
+            fi
+            echo "Verified standard Android GKI KMI kernel release format: ${EXPECTED_VER}"
           fi
           echo "=== Checking symbols in vmlinux ==="
           llvm-nm "$VML" | grep -E "ksu_handle_|susfs_add_sus_path|susfs_add_sus_map|ntsync_|nomount_|bbg_|awg_device_init" | head -n 30 || true
@@ -341,8 +357,8 @@ jobs:
           ENABLE_ZSTD_157: ${{ inputs.enable_zstd_157 != false && 'true' || 'false' }}
           ENABLE_KPM: ${{ inputs.enable_kpm == true && 'true' || 'false' }}
           CUSTOM_TAG: ${{ inputs.release_tag || '' }}
-          KERNEL_COMMIT: ${{ inputs.kernel_commit || '01ee97578159bc9cb2a60f559d20510ce33add6a' }}
-          LOCALVERSION_STR: ${{ inputs.localversion || '-4k-g01ee97578159' }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit || '2d6daf0b052473a3967e57b2ac3de170656fefe9' }}
+          LOCALVERSION_STR: ${{ env.RESOLVED_LOCALVERSION }}
           BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
           SUSFS_BRANCH: ${{ inputs.susfs_branch || 'gki-android15-6.6' }}
           UPSTREAM_STATE_B64: ${{ needs.check.outputs.upstream_state_b64 }}
@@ -372,7 +388,7 @@ jobs:
           file AnyKernel3/tools/busybox | grep -q "ARM aarch64"
           file AnyKernel3/tools/magiskboot | grep -q "ARM aarch64"
           cp "${{ github.workspace }}/anykernel/anykernel.sh" AnyKernel3/anykernel.sh
-          sed -i "s/^kernel.string=.*/kernel.string=OnePlus Ace 6 (ktm) ${KERNEL_VER}-4k ${VARIANT} (BakaSU + SuSFS)/" AnyKernel3/anykernel.sh
+          sed -i "s/^kernel.string=.*/kernel.string=OnePlus Ace 6 (ktm) ${KERNEL_VER}${LOCALVERSION_STR} ${VARIANT} (BakaSU + SuSFS)/" AnyKernel3/anykernel.sh
           cp "${{ github.workspace }}/sm8750/out/arch/arm64/boot/Image" AnyKernel3/Image
 
           mkdir -p dist/release
@@ -441,6 +457,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG_NAME }}
-          name: "OnePlus Ace 6 (ktm) ${{ env.KERNEL_VER }}-4k ${{ env.VARIANT }} (${{ env.DATE_TAG }})"
+          name: "OnePlus Ace 6 (ktm) ${{ env.KERNEL_VER }}${{ env.RESOLVED_LOCALVERSION }} ${{ env.VARIANT }} (${{ env.DATE_TAG }})"
           body_path: dist/release_notes.md
           files: dist/release/*

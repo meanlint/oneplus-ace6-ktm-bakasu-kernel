@@ -2,7 +2,7 @@
 ## OnePlus Ace 6 (PLQ110 / ktm / sm8750) - Kernel Image only (preserves DTB & boot header v4)
 
 properties() { '
-kernel.string=OnePlus Ace 6 (ktm) 6.6.144-4k BakaSU + SuSFS
+kernel.string=OnePlus Ace 6 (ktm) 6.6.164-android15-8 BakaSU + SuSFS
 do.devicecheck=0
 do.modules=0
 do.systemless=1

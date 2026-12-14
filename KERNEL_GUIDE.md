@@ -8,10 +8,10 @@
 
 * **GitHub 仓库**：`https://github.com/meanlint/oneplus-ace6-ktm-bakasu-kernel`
 * **目标设备**：OnePlus Ace 6（型号 `PLQ110` / `OP6113L1`，代号 `ktm`，平台 `sun` / 骁龙 8 Elite `SM8750`）
-* **目标系统基准**：Project Infinity X / LineageOS 24.0（Android 17，4K 页大小，A/B 分区，boot header v4）
+* **目标系统基准**：PixelOS 17 / LineageOS 24.0（Android 17，4K 页大小，A/B 分区，boot header v4）
 * **上游内核源码**：
   * 主内核：`https://github.com/LineageOS/android_kernel_oneplus_sm8750`
-  * 分支与精确 Commit：`lineage-24.0` @ `01ee97578159bc9cb2a60f559d20510ce33add6a`
+  * 分支与精确 Commit：`lineage-24.0` @ `2d6daf0b052473a3967e57b2ac3de170656fefe9`（`6.6.164-android15-8-g2d6daf0b0524`）
   * 配套模块树：`https://github.com/LineageOS/android_kernel_oneplus_sm8750-modules`（`lineage-24.0`，供内核构建期解析 OPLUS 软链接）
 * **已实机验证通过的 Release**：
   * **Pure 版**（`v6.6.144-20261212-0308`）：仅 `BakaSU + SuSFS`
@@ -84,14 +84,12 @@
 `LineageOS/android_kernel_oneplus_sm8750` 的 `drivers/base/` 下存在指向 `../../../sm8750-modules/oplus/kernel/touchpanel/...` 的软链接（如 `kernelFwUpdate`、`touchpanel_notify`、`magtransfer`）。
 * 因此主内核目录名必须是 `sm8750/`，且同级必须存在 `sm8750-modules/`，否则 `make olddefconfig` 直接报 `can't open file "drivers/base/kernelFwUpdate/Kconfig"`。
 
-### 4.2 怎么彻底消除 `vermagic` 末尾的 `+` 和 `-dirty`？
-本机 `/vendor_dlkm/lib/modules/*.ko` 开启了 `CONFIG_MODVERSIONS=y`，严格要求内核版本为 `6.6.144-4k-g01ee97578159`。
-在 Linux 6.6 的 `scripts/setlocalversion` 中，即便关了 `CONFIG_LOCALVERSION_AUTO`，只要环境变量 `LOCALVERSION` 未定义且 HEAD 不在带签名的 tag 上，仍然会偷偷追加 `+`！
-**必须同时满足 4 个条件**：
+### 4.2 怎么彻底规范 GKI `vermagic` 并消除 `-4k` / `+` / `-dirty`？
+本机 `/vendor_dlkm/lib/modules/*.ko` 开启了 `CONFIG_MODVERSIONS=y`，要求内核 `uname -r` 与配套模块严格一致，且为符合 Android 15 `libkver` GKI 规范（`<w>.<x>.<y>-android15-8-g<12位commit>`）避免非标准 `-4k` 后缀特征，**必须同时满足 4 个条件**：
 1. `CONFIG_LOCALVERSION_AUTO` 设为 disabled；
-2. `CONFIG_LOCALVERSION="-4k-g01ee97578159"`；
+2. `CONFIG_LOCALVERSION="-android15-8-g<12位commit>"`（`apply_susfs.sh` 在 `LOCALVERSION_STR` 为空或 `auto` 时按 `git rev-parse --short=12 HEAD` 自动生成；如需适配旧 ROM 也可通过 `inputs.localversion` 手动覆盖）；
 3. 打完补丁后 `git add -A && git commit`（保证工作区干净，不出现 `-dirty`）；
-4. 执行 `make` 前显式 **`export LOCALVERSION=""`**（空字符串但已定义，即可禁止追加 `+`）。
+4. 执行 `make` 前显式 **`export LOCALVERSION=""`**（空字符串但已定义，即可禁止 `scripts/setlocalversion` 追加 `+`）。
 5. 顺手设 `KBUILD_BUILD_USER=build-user`、`KBUILD_BUILD_HOST=build-host`、`KBUILD_BUILD_VERSION=1` 让 banner 与原版一致。
 
 ### 4.3 哪些内核选项绝对不能乱开？（会破坏 KABI）
@@ -150,10 +148,10 @@ gh run view <RUN_ID> --log-failed
 1. 在升级后的手机上导出新的实机配置与 `vermagic`：
    ```sh
    su -c 'zcat /proc/config.gz > /sdcard/Download/new_defconfig'
-   uname -r   # 例如 6.6.145-4k-gXXXXXXXXXXXX
+   uname -r   # 例如 6.6.164-android15-8-gXXXXXXXXXXXX
    ```
 2. 用新配置覆盖 `configs/ktm_6.6.144_base_defconfig`（或新建并更新 `build.yml` 路径）；
-3. 触发 Actions 时填入新的 `kernel_commit`（完整 40 位 SHA）和 `localversion`（例如 `-4k-gXXXXXXXXXXXX`），主版本号（如 `6.6.144` → `6.6.145`）会自动从 `sm8750/Makefile` 读取。
+3. 触发 Actions 时填入新的 `kernel_commit`（完整 40 位 SHA），`localversion` 留空即自动生成规范 GKI 版本串 `-android15-8-g<12位commit>`（如需匹配旧 ROM 的 `-4k-g...` 也可手动覆盖），主版本号（如 `6.6.144` → `6.6.164`）会自动从 `sm8750/Makefile` 读取。
 
 ### 5.3 移植到其他机型或新 ROM（如自建 YAAP）的改动清单
 如果想把这套自动化流水线复用到另一台设备或自建 YAAP ROM，只需要改 **4 个地方**：

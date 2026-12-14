@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KERNEL_COMMIT="${KERNEL_COMMIT:-01ee97578159bc9cb2a60f559d20510ce33add6a}"
+KERNEL_COMMIT="${KERNEL_COMMIT:-2d6daf0b052473a3967e57b2ac3de170656fefe9}"
 BAKASU_REF="${BAKASU_REF:-main}"
 SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android15-6.6}"
 NOMOUNT_BRANCH="${NOMOUNT_BRANCH:-dev}"
@@ -303,7 +303,7 @@ if [ "$EVENT_NAME" = "schedule" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && command 
    uname -r
    \`\`\`
 2. 更新 \`configs/ktm_6.6.144_base_defconfig\`（如有需要）；
-3. 更新 \`.github/workflows/build.yml\` 中的默认 \`kernel_commit\` 与 \`localversion\`（或手动触发 Actions 填入新值）。
+3. 更新 \`.github/workflows/build.yml\` 中的默认 \`kernel_commit\`（\`localversion\` 留空将自动生成规范 GKI 版本串 \`-android15-8-g<12位commit>\`，如需兼容旧 ROM 可手动覆盖）。
 EOF
 )
       EXISTING_JSON=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${ISSUE_TITLE}\"" --json number,title,body --limit 5)

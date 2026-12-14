@@ -9,7 +9,8 @@ SUSFS_DIR="${3:?}"
 KERNEL_PATCHES_DIR="${4:?}"
 DROIDSPACES_DIR="${5:?}"
 
-LOCALVERSION_STR="${LOCALVERSION_STR:--4k-g01ee97578159}"
+KMI_PREFIX="${KMI_PREFIX:--android15-8}"
+LOCALVERSION_STR="${LOCALVERSION_STR:-}"
 BAKASU_REF="${BAKASU_REF:-main}"
 SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android15-6.6}"
 ENABLE_KPM="${ENABLE_KPM:-false}"
@@ -26,6 +27,12 @@ AMNEZIAWG_DIR="${AMNEZIAWG_DIR:-}"
 ZSTD_DIR="${ZSTD_DIR:-}"
 
 cd "$KERNEL_DIR"
+
+if [ -z "$LOCALVERSION_STR" ] || [ "$LOCALVERSION_STR" = "auto" ]; then
+  KERNEL_SHORT_SHA=$(git rev-parse --short=12 HEAD 2>/dev/null || echo "000000000000")
+  LOCALVERSION_STR="${KMI_PREFIX}-g${KERNEL_SHORT_SHA}"
+fi
+echo "Resolved CONFIG_LOCALVERSION=${LOCALVERSION_STR}"
 
 check_rejects() {
   local stage="$1"
@@ -133,11 +140,11 @@ if [ "$ENABLE_ZSTD_157" = "true" ]; then
   grep -m1 "ZSTD_VERSION_RELEASE" include/linux/zstd_lib.h || true
 fi
 
-echo "=== [11/12] Applying optimal Kconfig (4K + locked vermagic + KABI-safe feature set) ==="
+echo "=== [11/12] Applying optimal Kconfig (4K + GKI KMI vermagic + KABI-safe feature set) ==="
 mkdir -p out
 cp "$BASE_DEFCONFIG" out/.config
 
-# Lock vermagic to match existing /vendor_dlkm/lib/modules/*.ko
+# Lock vermagic to standard Android 15 GKI KMI format (e.g. -android15-8-g<12-char-sha>)
 scripts/config --file out/.config --disable LOCALVERSION_AUTO
 scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_STR"
 
