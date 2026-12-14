@@ -10,7 +10,7 @@
 
 | 类别 | 特性 | 说明 |
 | :--- | :--- | :--- |
-| **Root 与隐蔽** | **BakaSU (`main`)** | 内核内置（Built-in），SUSFS Inline Hook，自带图形化 SuSFS 管理界面，默认关闭 `KSU_DEBUG` / `KPM` 以最小化暴露面 |
+| **Root 与隐蔽** | **BakaSU (`main`) + 官方匹配管理器 APK** | 内核内置（Built-in），SUSFS Inline Hook，自带图形化 SuSFS 管理界面，默认关闭 `KSU_DEBUG` / `KPM`；CI 自动拉取对应分支官方签名的 `arm64-v8a` BakaSU 管理器 APK，经 APK v2 整包摘要与内核 `manager_sign.h` 证书双重验签后随 Release 一同发布 |
 | **Root 与隐蔽** | **SuSFS (`gki-android15-6.6`) + 隐蔽加固** | 完整启用 `sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`，叠加 **Unicode 绕过修复**、**隐藏 ADB/JDWP 调试套接字**与 **`/proc/config.gz` 敏感项擦除** |
 | **无挂载重定向** | **NoMount (`dev`) + 同版本配套元模块** | 内核 VFS 层路径重定向，减少或消除传统 OverlayFS / Magic Mount 产生的 `Mount Gap`；CI 自动用同一 commit 编译配套 `NoMount-*-arm64.zip` 元模块并随内核 Release 一同发布 |
 | **分区防砖保护** | **Baseband Guard (BBG)** | 基于 Linux Security Module (LSM)，拦截对 `modem` / `baseband` / `persist` / `efs` 等关键分区的未授权写入 |
@@ -28,7 +28,7 @@
 
 ## 刷入前必读（安全流程）
 1. **先备份**：刷入前务必备份当前槽位的 `boot_a/b` 和 `init_boot_a/b`。
-2. **还原 `init_boot`**：如果当前是通过修补 `init_boot` 挂载原版 KernelSU LKM，刷入内置 BakaSU 内核后请把 `init_boot` 恢复为原版未修补镜像，并安装 **BakaSU 管理器**（管理器已内置 SuSFS 图形配置界面，无需再装第三方 `susfs4ksu` 用户态模块）。
+2. **还原 `init_boot` 并安装配套管理器**：如果当前是通过修补 `init_boot` 挂载原版 KernelSU LKM，刷入内置 BakaSU 内核后请把 `init_boot` 恢复为原版未修补镜像，并直接安装同一个 Release 附带的官方签名 `BakaSU_*-arm64-v8a-release.apk`（支持直接覆盖升级，管理器已内置 SuSFS 图形配置界面，无需再装第三方 `susfs4ksu` 用户态模块）。
 3. **刷入方式**：
    * 推荐在系统内使用 **ReKernelFlasher**（或 HorizonKernelFlasher）先备份原 `boot`，再直接刷入 `AnyKernel3-*.zip`（刷机包已内置 64 位 `arm64-tools` 并锁定 `BLOCK=boot;`，仅替换 `boot` 中的 `Image`，自动保留原 `dtb` 与 boot header v4）；
    * 或将原 `boot.img` 解包替换 `Image` 重打包后，在电脑上先用 `fastboot boot new_boot.img` 临时启动测试 Wi-Fi、信号、指纹、触控正常再正式刷入。

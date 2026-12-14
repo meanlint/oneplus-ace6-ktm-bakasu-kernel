@@ -117,6 +117,28 @@ assert_sha "LineageOS sm8750 (${KERNEL_BRANCH})" "$KERNEL_COMMIT"
 BAKASU_KERNEL_SHA=$(github_path_sha "Baka-SU/BakaSU" "kernel" "$BAKASU_REF")
 assert_sha "BakaSU (kernel/)" "$BAKASU_KERNEL_SHA"
 
+BAKASU_MANAGER_RUN_ID=""
+BAKASU_MANAGER_SHA=""
+BAKASU_RUNS_JSON=""
+if [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1; then
+  BAKASU_RUNS_JSON=$(gh api "repos/Baka-SU/BakaSU/actions/workflows/build-manager.yml/runs?branch=${BAKASU_REF}&status=success&per_page=10" 2>/dev/null || true)
+else
+  BAKASU_RUNS_JSON=$(curl -fsSL --retry 2 "https://api.github.com/repos/Baka-SU/BakaSU/actions/workflows/build-manager.yml/runs?branch=${BAKASU_REF}&status=success&per_page=10" 2>/dev/null || true)
+fi
+if [ -n "$BAKASU_RUNS_JSON" ]; then
+  read -r BAKASU_MANAGER_RUN_ID BAKASU_MANAGER_SHA < <(printf '%s' "$BAKASU_RUNS_JSON" | python3 -c '
+import json, sys
+for r in json.load(sys.stdin).get("workflow_runs", []):
+    if r.get("conclusion") == "success":
+        print(r["id"], r.get("head_sha", ""))
+        break
+' 2>/dev/null || true)
+fi
+if [[ ! "$BAKASU_MANAGER_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  BAKASU_MANAGER_SHA=$(github_path_sha "Baka-SU/BakaSU" "manager" "$BAKASU_REF")
+fi
+assert_sha "BakaSU Manager" "$BAKASU_MANAGER_SHA"
+
 SUSFS_SHA=$(git_ref_sha "https://gitlab.com/simonpunk/susfs4ksu.git" "refs/heads/${SUSFS_BRANCH}")
 assert_sha "SuSFS (${SUSFS_BRANCH})" "$SUSFS_SHA"
 
@@ -185,6 +207,7 @@ assert_sha "WildKernels reduce_gc_thread_sleep_time.patch" "$WILD_F2FS_GC_BLOB"
 cat > "$OUT_STATE_FILE" <<EOF
 KERNEL_COMMIT=${KERNEL_COMMIT}
 BAKASU_KERNEL_SHA=${BAKASU_KERNEL_SHA}
+BAKASU_MANAGER_SHA=${BAKASU_MANAGER_SHA}
 SUSFS_SHA=${SUSFS_SHA}
 NOMOUNT_KERNEL_SHA=${NOMOUNT_KERNEL_SHA}
 NOMOUNT_USERSPACE_SHA=${NOMOUNT_USERSPACE_SHA}
@@ -270,6 +293,7 @@ if [ "$HAS_PREV" = "false" ]; then
 else
   compare_component "KERNEL_COMMIT" "LineageOS Kernel" "$KERNEL_COMMIT" "https://github.com/LineageOS/android_kernel_oneplus_sm8750/compare"
   compare_component "BAKASU_KERNEL_SHA" "BakaSU (\`kernel/\`)" "$BAKASU_KERNEL_SHA" "https://github.com/Baka-SU/BakaSU/compare"
+  compare_component "BAKASU_MANAGER_SHA" "BakaSU Manager" "$BAKASU_MANAGER_SHA" "https://github.com/Baka-SU/BakaSU/compare"
   compare_component "SUSFS_SHA" "SuSFS (\`${SUSFS_BRANCH}\`)" "$SUSFS_SHA" "https://gitlab.com/simonpunk/susfs4ksu/-/compare"
   compare_component "NOMOUNT_KERNEL_SHA" "NoMount (\`kernel/\`)" "$NOMOUNT_KERNEL_SHA" "https://github.com/maxsteeel/nomount/compare"
   compare_component "NOMOUNT_USERSPACE_SHA" "NoMount (\`userspace/\`)" "$NOMOUNT_USERSPACE_SHA" "https://github.com/maxsteeel/nomount/compare"
@@ -311,6 +335,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "has_changes=${HAS_CHANGES}"
     echo "resolved_kernel_commit=${KERNEL_COMMIT}"
     echo "resolved_nomount_commit=${NOMOUNT_COMMIT}"
+    echo "resolved_bakasu_manager_run_id=${BAKASU_MANAGER_RUN_ID}"
     echo "prev_release_tag=${PREV_RELEASE_TAG}"
     echo "upstream_state_b64=${STATE_B64}"
     echo "changes_md_b64=${CHANGES_B64}"

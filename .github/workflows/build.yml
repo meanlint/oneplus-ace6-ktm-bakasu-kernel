@@ -103,6 +103,7 @@ jobs:
       has_changes: ${{ steps.upstream.outputs.has_changes }}
       resolved_kernel_commit: ${{ steps.upstream.outputs.resolved_kernel_commit }}
       resolved_nomount_commit: ${{ steps.upstream.outputs.resolved_nomount_commit }}
+      resolved_bakasu_manager_run_id: ${{ steps.upstream.outputs.resolved_bakasu_manager_run_id }}
       prev_release_tag: ${{ steps.upstream.outputs.prev_release_tag }}
       upstream_state_b64: ${{ steps.upstream.outputs.upstream_state_b64 }}
       changes_md_b64: ${{ steps.upstream.outputs.changes_md_b64 }}
@@ -386,6 +387,17 @@ jobs:
             "${{ github.workspace }}/dist/release" \
             "${{ github.workspace }}/zig/zig"
 
+      - name: Fetch & verify matching official BakaSU Manager APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || 'main' }}
+          BAKASU_MANAGER_RUN_ID: ${{ needs.check.outputs.resolved_bakasu_manager_run_id }}
+        run: |
+          chmod +x scripts/fetch_bakasu_manager.sh
+          bash scripts/fetch_bakasu_manager.sh \
+            "${{ github.workspace }}/dist/release" \
+            "${{ github.workspace }}/sm8750/KernelSU/kernel/manager/manager_sign.h"
+
       - name: Package AnyKernel3 zip
         env:
           ENABLE_BBG: ${{ (github.event_name == 'schedule' || inputs.enable_bbg != false) && 'true' || 'false' }}
@@ -453,7 +465,7 @@ jobs:
             echo "- **Variant**: ${VARIANT}"
             echo "- **Base Config**: Upstream \`gki_defconfig + vendor/sun_perf.config + vendor/oplus/sun_perf.config\`"
             echo "- **vermagic**: \`${KERNEL_VER}${LOCALVERSION_STR}\` (standard Android 15 GKI KMI)"
-            echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook)"
+            echo "- **Root**: BakaSU (\`${BAKASU_REF}\` @ \`${BAKASU_SHA}\`, Built-in, SUSFS Inline Hook${BAKASU_MANAGER_APK:+, official manager \`${BAKASU_MANAGER_APK}\` v2-verified & included})"
             echo "- **Stealth**: SuSFS (\`${SUSFS_BRANCH}\` @ \`${SUSFS_SHA}\`)"
             [ "$ENABLE_STEALTH_HARDENING" = "true" ] && echo "- **Stealth Hardening**: Unicode bypass fix + hidden ADB/JDWP sockets + scrubbed \`/proc/config.gz\`"
             [ "$ENABLE_NOMOUNT" = "true" ] && echo "- **Mountless VFS**: NoMount (\`dev\` @ \`${NOMOUNT_SHORT_SHA:-dev}\`${NOMOUNT_ZIP_NAME:+, matching metamodule \`${NOMOUNT_ZIP_NAME}\` included})"

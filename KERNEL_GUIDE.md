@@ -29,6 +29,7 @@
 ├── scripts/apply_susfs.sh             # 按 KABI 兼容顺序打补丁、检查 .rej、由上游 defconfig 片段合成并应用 Kconfig
 ├── scripts/integrate_amneziawg.sh     # 将 AmneziaWG 符号/slab 隔离后内置集成（与 WireGuard 共存）
 ├── scripts/build_nomount_module.sh    # 用内核同 commit 的 NoMount 源码通过 zig cc 编译配套 arm64 元模块 ZIP
+├── scripts/fetch_bakasu_manager.sh    # 拉取对应分支官方签名的 arm64 BakaSU 管理器 APK 并按 manager_sign.h 做完整 v2 密码学验签
 ├── scripts/check_kabi.sh              # 提取 vmlinux 导出符号 CRC 并与上次 Release 基线自动比对门禁
 ├── scripts/check_upstream.sh          # 巡检 LineageOS sm8750 与各上游组件最新 commit 并比对上次 Release 状态
 ├── README.md                          # 面向用户的英文默认说明与刷机指南
@@ -43,7 +44,7 @@
 `scripts/apply_susfs.sh` 严格按 `WildKernels` 生产验证过的顺序集成，避免补丁互相冲突或破坏 KABI：
 
 1. **BakaSU**（`https://github.com/Baka-SU/BakaSU`，默认 `main` 分支）
-   * 方式：官方 `kernel/setup.sh` 建立 `drivers/kernelsu` 软链接并修改 `drivers/Makefile`、`drivers/Kconfig`。
+   * 方式：官方 `kernel/setup.sh` 建立 `drivers/kernelsu` 软链接并修改 `drivers/Makefile`、`drivers/Kconfig`；打包阶段由 `scripts/fetch_bakasu_manager.sh` 自动拉取对应 `BAKASU_REF` 分支最新官方 CI（或回退到官方 Release）签名的 `arm64-v8a` 管理器 APK，执行完整的 APK Signature Scheme v2 密码学验签（比对 `KernelSU/kernel/manager/manager_sign.h` 中的 `EXPECTED_SIZE_BAKASU`/`EXPECTED_HASH_BAKASU`）后随 Release 一同发布，保持原厂签名可直接覆盖升级。
    * Hook 模式：`CONFIG_KSU=y`（Built-in）+ `CONFIG_KSU_SUSFS=y`（SUSFS Inline Hook），关闭 `KSU_TRACEPOINT_HOOK` / `KSU_MANUAL_HOOK` / `KSU_DEBUG` / `KSU_TOOLKIT_SUPPORT`。
 2. **SuSFS**（`https://gitlab.com/simonpunk/susfs4ksu.git`，分支 `gki-android15-6.6`）
    * 拷贝 `kernel_patches/fs/*` 和 `kernel_patches/include/linux/*`；
@@ -161,7 +162,7 @@ gh run view <RUN_ID> --log-failed
 
 ### 5.4 自动定期巡检与上游同步机制
 `.github/workflows/build.yml` 已配置每周一次的定时巡检（`cron: "0 20 * * 0"`，即北京时间每周一 04:00），通过 `scripts/check_upstream.sh` 实现“有实质更新才编译发版”：
-* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像与配套元模块的上游组件路径——`BakaSU`（`kernel/`）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`、`userspace/`、`module/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因管理器 UI、README 或无关机型补丁触发无意义重编；
+* **精准路径过滤**：追踪 `LineageOS/android_kernel_oneplus_sm8750`（`lineage-24.0` HEAD）以及真正影响内核镜像、配套元模块与官方管理器的上游组件路径——`BakaSU`（`kernel/` + 官方 `build-manager` 产物）、`SuSFS`（`gki-android15-6.6`）、`NoMount`（`kernel/`、`userspace/`、`module/`）、`Baseband Guard`、`AmneziaWG`（`src/`）、`Droidspaces-OSS`（SYSVIPC KABI 补丁单文件），以及 `WildKernels/kernel_patches` 中实际合入的 `common/ntsync` 与 11 个单文件补丁（按 Git Blob SHA 精确比对），避免因 README 或无关机型补丁触发无意义重编；
 * **零仓库污染的状态记录**：每次默认 `Full` 构建发布的 Release 会附带一个 `upstream-state.env` 资产文件；定时任务启动时拉取最近一次包含该文件的 Release 进行 SHA 比对，全无变化则直接跳过编译，有变化（包括上游内核新提交）则自动拉取最新上游源码、实时合成上游 defconfig 并编译发布新 Release，在 Release Notes 附上各组件 diff 链接；
 * **KABI 自动门禁（`scripts/check_kabi.sh`）**：每次编译结束后提取 `vmlinux` 全部导出符号 CRC 并打包为 `kabi-crcs.txt.gz` 随 `Full` Release 归档；后续构建会自动与上次基线逐一比对，只要有任意符号 CRC 变化或被删除即直接阻断构建（除非显式设置 `allow_kabi_drift=true` 或切换了新的 `kernel_commit`）。
 * **CI 加速与现代化**：工作流已接入 `ccache`（`CC="ccache clang"` + `actions/cache@v6` 持久化），并将所有 GitHub Actions 升级至 Node 24 原生大版本（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）。

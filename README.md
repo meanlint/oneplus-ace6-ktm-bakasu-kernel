@@ -10,7 +10,7 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 
 | Category | Feature | Details |
 | :--- | :--- | :--- |
-| **Root & Stealth** | **BakaSU (`main`)** | Built-in (`CONFIG_KSU=y`) with SUSFS Inline Hook and built-in SuSFS GUI in BakaSU Manager; `KSU_DEBUG` and `KPM` disabled by default for minimal attack surface |
+| **Root & Stealth** | **BakaSU (`main`) + Official Manager APK** | Built-in (`CONFIG_KSU=y`) with SUSFS Inline Hook and built-in SuSFS GUI; `KSU_DEBUG` and `KPM` disabled by default; CI fetches the matching officially signed `arm64-v8a` BakaSU Manager APK, verifies its full APK Signature Scheme v2 digest & certificate against `manager_sign.h`, and attaches it to the Release |
 | **Root & Stealth** | **SuSFS (`gki-android15-6.6`) + Stealth Hardening** | Full SuSFS suite (`sus_path` / `sus_mount` / `sus_map` / `sus_kstat` / `spoof_uname` / `hide_ksu_susfs_symbols` / `spoof_cmdline_or_bootconfig` / `open_redirect`) plus **Unicode bypass fix**, **hidden ADB/JDWP sockets** for app UIDs, and **scrubbed `/proc/config.gz`** |
 | **Mountless VFS** | **NoMount (`dev`) + Matching Metamodule** | Kernel VFS path redirection to minimize or eliminate `Mount Gap` artifacts from OverlayFS / Magic Mount; CI compiles and attaches the exact same-commit `NoMount-*-arm64.zip` metamodule alongside the kernel Release |
 | **Partition Guard** | **Baseband Guard (BBG)** | LSM-based protection blocking unauthorized writes to critical partitions (`modem` / `baseband` / `persist` / `efs`) |
@@ -27,12 +27,12 @@ Automated GitHub Actions kernel builder for **OnePlus Ace 6 (`PLQ110` / `OP6113L
 * **Pure (`v6.6.144-20261212-0308`)**: Minimal baseline containing only BakaSU + SuSFS.
 * **Custom & Weekly Auto-Sync**:
   * Trigger **Run workflow** in GitHub Actions anytime to toggle individual features freely (accelerated by `ccache`).
-  * A weekly scheduled check monitors `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0` HEAD) alongside all kernel-relevant upstream component paths (`BakaSU/kernel`, `SuSFS`, `NoMount/{kernel,userspace,module}`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`, and `WildKernels/kernel_patches`) and automatically builds and publishes a new `Full` Release (with its matching `NoMount-*-arm64.zip` metamodule) **only when actual changes land** (you can also pin a specific `kernel_commit` manually when dispatching a build).
+  * A weekly scheduled check monitors `LineageOS/android_kernel_oneplus_sm8750` (`lineage-24.0` HEAD) alongside all kernel-relevant upstream component paths (`BakaSU/{kernel,manager}`, `SuSFS`, `NoMount/{kernel,userspace,module}`, `BBG`, `NTSync`, `Droidspaces KABI`, `AmneziaWG/src`, and `WildKernels/kernel_patches`) and automatically builds and publishes a new `Full` Release (complete with matching `NoMount-*-arm64.zip` metamodule and officially signed `BakaSU_*-arm64-v8a-release.apk`) **only when actual changes land** (you can also pin a specific `kernel_commit` manually when dispatching a build).
 
 ## Flashing Guide (Read Before Flashing)
 
 1. **Back up first**: Always back up your active slot's `boot_a/b` and `init_boot_a/b` before flashing.
-2. **Restore stock `init_boot`**: If you previously used a patched `init_boot` for KernelSU LKM, restore stock unpatched `init_boot` after flashing this built-in BakaSU kernel, and install **BakaSU Manager** (SuSFS GUI is built into the manager—no third-party `susfs4ksu` userspace module required).
+2. **Restore stock `init_boot` & install matching BakaSU Manager**: If you previously used a patched `init_boot` for KernelSU LKM, restore stock unpatched `init_boot` after flashing this built-in BakaSU kernel, and install the matching officially signed `BakaSU_*-arm64-v8a-release.apk` included in the same Release (SuSFS GUI is built into the manager—no third-party `susfs4ksu` userspace module required).
 3. **How to flash**:
    * **On-device (recommended)**: Use **ReKernelFlasher** (or HorizonKernelFlasher) to back up `boot` and flash `AnyKernel3-*.zip` directly. The AnyKernel3 package bundles **64-bit `arm64-tools`** (required for 64-bit-only Snapdragon 8 Elite `SM8750`) and explicitly targets `BLOCK=boot;` (avoiding the 8 MB GKI 2.0 `init_boot` partition), replacing only `Image` while preserving your original DTB and boot header v4.
    * **Via PC (`fastboot boot` dry-run)**: Alternatively, unpack your stock `boot.img`, replace `Image`, repack, and test with `fastboot boot new_boot.img` to verify Wi-Fi, cellular, fingerprint, and touch before flashing permanently.
