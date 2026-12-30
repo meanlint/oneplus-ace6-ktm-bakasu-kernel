@@ -334,7 +334,7 @@ if [ "$ENABLE_BORE" = "true" ]; then
     END{ if(!f){printf("ERROR: %s not found\n",what); exit 1} exit bad?1:0 }' kernel/sched/core.c
 
   test -f "kernel/sched/bore.c" || { echo "ERROR: kernel/sched/bore.c missing after BORE patch!"; exit 1; }
-  grep -q 'ANDROID_KABI_USE(1, struct sched_burst \*bore);' include/linux/sched.h \
+  grep -qE 'ANDROID_KABI_USE\(1, (struct sched_burst \*bore|u64 bore_burst_time)\);' include/linux/sched.h \
     || { echo "ERROR: BORE KABI slot ANDROID_KABI_USE missing in include/linux/sched.h!"; exit 1; }
 fi
 
